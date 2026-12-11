@@ -1,0 +1,525 @@
+<!-- Энэ файлыг үндсэн тайлан төгсгөлдөө оруулна. RStudio-д эхний блокийг ажиллуулж эхэлнэ. -->
+
+```{r}
+#| label: member3-start
+#| include: false
+source("read_months.R", local = TRUE, encoding = "UTF-8")
+m3 <- read_months()
+
+# Бүлэг тус бүрийн сарын тоо, медиан, квартиль хоорондын далайц.
+by_group <- split(m3$pm25_ug, m3$season_group)
+m3_groups <- data.frame(
+  group = names(by_group),
+  n = lengths(by_group),
+  median_ug = vapply(by_group, median, numeric(1)),
+  iqr_ug = vapply(by_group, IQR, numeric(1)),
+  row.names = NULL
+)
+
+# Хамааралгүй байдлын асуултад ашиглаж болох 2 × 2 хүснэгт.
+# Түүврийн медиантай тэнцүү утгыг доод ангилалд оруулав.
+m3_cut <- median(m3$pm25_ug)
+pm_level <- factor(m3$pm25_ug > m3_cut, levels = c(FALSE, TRUE),
+                   labels = c("Медианаас бага буюу тэнцүү", "Медианаас их"))
+m3_table <- table(Бүлэг = m3$season_group, PM2.5 = pm_level)
+
+# Бүх сарын шугаман болон монотон хамаарлын дүрслэх коэффициентууд.
+m3_cor <- with(m3, c(Pearson = cor(temp, pm25_ug),
+                     Spearman = cor(temp, pm25_ug, method = "spearman")))
+```
+
+```{r}
+#| label: member3-calc
+#| include: false
+# ---- Туслах функцууд (гишүүн 3) ----
+f3  <- function(x, d = 2) formatC(x, format = "f", digits = d)
+p3  <- function(p) ifelse(p < 0.001, "< 0.001", formatC(p, format = "f", digits = 3))
+pe3 <- function(p) ifelse(p < 0.001, " < 0.001", paste0(" = ", formatC(p, format = "f", digits = 3)))
+alpha3 <- 0.05
+cold <- by_group[[1]]; warm <- by_group[[2]]
+n_c <- length(cold); n_w <- length(warm); n3 <- nrow(m3)
+
+# ---- Лекц X: инверсийн шинжүүр (түүвэр санамсаргүй эсэх) ----
+inv_test <- function(x) {
+  n <- length(x); Tn <- 0
+  for (i in 1:(n - 1)) Tn <- Tn + sum(x[i] > x[(i + 1):n])          # T_n = η_1 + ... + η_{n-1}
+  z <- (Tn - n * (n - 1) / 4) / (n^1.5 / 6)                         # асимптот стандарт хэвийн статистик
+  c(Tn = Tn, ET = n * (n - 1) / 4, z = z, p = 2 * (1 - pnorm(abs(z))))
+}
+inv_t <- inv_test(m3$temp); inv_y <- inv_test(m3$pm25_ug)
+
+# ---- 5.1 Нэгэн төрлийн байх тухай таамаглал (лекц IX) ----
+dup_c <- any(duplicated(cold)); dup_w <- any(duplicated(warm))
+set.seed(2403)
+xj <- jitter(cold); yj <- jitter(warm)                               # давхардлыг шуугианаар арилгана (лекц IX)
+ks_t    <- ks.test(x = xj, y = yj, alternative = "two.sided", exact = FALSE)
+ks_D    <- unname(ks_t$statistic)
+ks_stat <- sqrt(n_c * n_w / (n_c + n_w)) * ks_D
+ks_crit <- 1.3581                                                    # λ(0.95)
+# Чадал ба I төрлийн алдааг лекцийн бүүтстрэп схемээр үнэлнэ
+ks_power <- function(x, y, B = 2000, alpha = 0.05) {
+  n1 <- length(x); n2 <- length(y); reject <- logical(B)
+  for (b in 1:B) {
+    xb <- jitter(sample(x, n1, replace = TRUE)); yb <- jitter(sample(y, n2, replace = TRUE))
+    reject[b] <- ks.test(xb, yb, exact = FALSE)$p.value < alpha
+  }
+  mean(reject)
+}
+ks_type1 <- function(x, y, B = 2000, alpha = 0.05) {
+  all_data <- c(x, y); n1 <- length(x); n2 <- length(y); reject <- logical(B)
+  for (b in 1:B) {
+    perm <- sample(all_data)
+    xb <- jitter(perm[1:n1]); yb <- jitter(perm[(n1 + 1):(n1 + n2)])
+    reject[b] <- ks.test(xb, yb, exact = FALSE)$p.value < alpha
+  }
+  mean(reject)
+}
+set.seed(0); ks_pw <- ks_power(cold, warm)
+set.seed(0); ks_t1 <- ks_type1(cold, warm)
+
+# Хи-квадрат шинжүүр: нэгдсэн түүврийн квартилиар 4 мужид хуваана
+brk <- quantile(c(cold, warm), c(0, .25, .5, .75, 1))
+bin <- function(v) cut(v, brk, include.lowest = TRUE)
+hom_tab <- rbind(Хүйтэн = table(bin(cold)), Дулаан = table(bin(warm)))
+hom <- chisq.test(hom_tab, correct = FALSE)
+set.seed(0); hom_sim <- chisq.test(hom_tab, simulate.p.value = TRUE, B = 10000)
+hom_crit <- qchisq(1 - alpha3, (nrow(hom_tab) - 1) * (ncol(hom_tab) - 1))
+
+desc_g <- do.call(rbind, lapply(levels(m3$season_group), function(g) {
+  x <- m3$pm25_ug[m3$season_group == g]
+  data.frame(Бүлэг = g, n = length(x), Дундаж = mean(x), `Ст. хазайлт` = sd(x),
+             Медиан = median(x), Q1 = unname(quantile(x, .25)), Q3 = unname(quantile(x, .75)),
+             Мин = min(x), Макс = max(x), check.names = FALSE)
+}))
+
+# Лекц XII–XIII: хэвийн байдал, дисперс, t-шинжүүр (логарифм хувиргалтын дараа)
+sw <- c(cold_raw = shapiro.test(cold)$p.value, warm_raw = shapiro.test(warm)$p.value,
+        cold_log = shapiro.test(log(cold))$p.value, warm_log = shapiro.test(log(warm))$p.value)
+vt <- var.test(log(cold), log(warm), ratio = 1)
+tt <- t.test(x = log(cold), y = log(warm), alternative = "two.sided", mu = 0,
+             paired = FALSE, var.equal = TRUE)
+sp <- sqrt(((n_c - 1) * var(log(cold)) + (n_w - 1) * var(log(warm))) / (n_c + n_w - 2))
+cohen_d <- unname(tt$estimate[1] - tt$estimate[2]) / sp
+geo_ratio <- exp(unname(tt$estimate[1] - tt$estimate[2])); geo_ci <- exp(unname(tt$conf.int))
+
+# Холбоост t-шинжүүр: жил бүрийн хүйтэн ба дулаан саруудын ln PM2.5-ын дундаж
+yr <- do.call(rbind, lapply(split(m3, m3$year), function(d)
+  data.frame(Жил = d$year[1], `Хүйтэн сар` = sum(d$temp < 0), `Дулаан сар` = sum(d$temp >= 0),
+             lc = mean(log(d$pm25_ug[d$temp < 0])), lw = mean(log(d$pm25_ug[d$temp >= 0])),
+             check.names = FALSE)))
+yr$`Хүйтэн, геометр дундаж` <- exp(yr$lc); yr$`Дулаан, геометр дундаж` <- exp(yr$lw)
+yr$`Харьцаа` <- exp(yr$lc - yr$lw)
+yr_d <- yr$lc - yr$lw; n_yr <- nrow(yr)
+sw_d <- shapiro.test(yr_d)
+pt_t <- t.test(x = yr$lc, y = yr$lw, paired = TRUE)
+
+# ---- 5.2 Хамааралгүй байх тухай таамаглал (лекц X) ----
+ct   <- chisq.test(m3_table, correct = FALSE)
+set.seed(0); ct_sim <- chisq.test(m3_table, simulate.p.value = TRUE, B = 10000)
+crit_chi1 <- qchisq(1 - alpha3, 1)
+rowp <- prop.table(m3_table, 1)
+q3 <- cut(m3$pm25_ug, quantile(m3$pm25_ug, c(0, 1/3, 2/3, 1)), include.lowest = TRUE,
+          labels = c("Бага", "Дунд", "Их"))
+t3 <- table(Бүлэг = m3$season_group, PM2.5 = q3)
+ct3 <- chisq.test(t3, correct = FALSE)
+cuts <- sapply(c(.25, .50, .75), function(p) unname(quantile(m3$pm25_ug, p)))
+sens <- do.call(rbind, lapply(seq_along(cuts), function(i) {
+  tb <- table(m3$season_group, factor(m3$pm25_ug > cuts[i], levels = c(FALSE, TRUE)))
+  cc <- suppressWarnings(chisq.test(tb, correct = FALSE))
+  data.frame(`Босго (хувийн)` = c("25", "50 (медиан)", "75")[i], `Босго, µg/m³` = cuts[i],
+             `χ²` = unname(cc$statistic), `p-утга` = cc$p.value,
+             `Хамгийн бага хүлээгдэх давтамж` = min(cc$expected), check.names = FALSE)
+}))
+
+# ---- 5.3 Корреляцийн шинжилгээ (лекц XVI) ----
+sw_cor <- c(temp = shapiro.test(m3$temp)$p.value, pm = shapiro.test(m3$pm25_ug)$p.value,
+            lpm = shapiro.test(log(m3$pm25_ug))$p.value)
+m3$lpm <- log(m3$pm25_ug)
+cr   <- cor.test(m3$temp, m3$pm25_ug)                                # Пирсон, t-шинжүүр
+cl   <- cor.test(m3$temp, m3$lpm)
+lr_stat <- function(r, n) -n * log(1 - r^2)                          # −n·ln(1−R²)
+r_raw <- unname(cr$estimate); r_ln <- unname(cl$estimate)
+lr_raw <- lr_stat(r_raw, n3); lr_ln <- lr_stat(r_ln, n3)
+t_chk <- r_raw * sqrt(n3 - 2) / sqrt(1 - r_raw^2)                    
+within <- lapply(levels(m3$season_group), function(g) {
+  d <- m3[m3$season_group == g, ]; cor.test(d$temp, d$lpm) })
+# Улирлын мөчлөгийг арилгасан хазайлт: хуанлийн сар бүрийн дундажийг хасна
+m3$temp_anom <- m3$temp - ave(m3$temp, m3$month)
+m3$pm_anom   <- m3$pm25_ug - ave(m3$pm25_ug, m3$month)
+m3$lpm_anom  <- m3$lpm - ave(m3$lpm, m3$month)
+ca_raw <- cor.test(m3$temp_anom, m3$pm_anom)
+ca_ln  <- cor.test(m3$temp_anom, m3$lpm_anom)
+i_out  <- which.max(m3$temp_anom)
+ca_raw_x <- cor.test(m3$temp_anom[-i_out], m3$pm_anom[-i_out])
+ca_ln_x  <- cor.test(m3$temp_anom[-i_out], m3$lpm_anom[-i_out])
+out_date <- as.character(m3$date[i_out])
+```
+
+# Бүлгүүдийн ялгаа ба хувьсагчдын хамаарал {#sec-member3}
+
+Энэ бүлэгт гурван асуултад хариулна. Нэгдүгээрт, хүйтэн ба дулаан саруудын $PM_{2.5}$-ын тархалт ижил эсэх. Хоёрдугаарт, температурын бүлэг ба $PM_{2.5}$-ын ангилал хамааралгүй эсэх. Гуравдугаарт, температур ба $PM_{2.5}$-ын хамаарал хэр хүчтэй вэ. Бүх шинжүүрийг хичээлийн лекцэд үзсэн аргаар хийв: Смирновын ба хи-квадрат шинжүүр (лекц IX), хамааралгүй ба санамсаргүй байдлын шинжүүр (лекц X), Шапиро–Уилк, $F$ ба $t$-шинжүүр (лекц XIII), корреляцийн шинжилгээ ба үнэний орын харьцаат шинжүүр (лекц XIV, XVI). Бүх шалгуурт ач холбогдлын түвшинг $\alpha=`r alpha3`$ гэж авна. Шинжилгээний нэгж нь нэг сар бөгөөд нийт $n=`r n3`$ сар байна. Үүнээс **`r n_c` сар хүйтэн** ($T<0^\circ\text{C}$), **`r n_w` сар дулаан** ($T\ge 0^\circ\text{C}$) бүлэгт орно.
+
+::: callout-note
+## Эхлээд: түүвэр санамсаргүй эсэхийг шалгав
+
+Лекцийн шинжүүрүүд ажиглалтыг хоорондоо хамааралгүй, ижил тархалттай гэж үздэг. Үүнийг лекц X-д үзсэн инверсийн шинжүүрээр шалгав. Статистик нь $T_n=\sum_i\eta_i$ ба тэг таамаглал үнэн үед $T_n^*=\dfrac{T_n-n(n-1)/4}{n^{3/2}/6}$ нь ойролцоогоор стандарт хэвийн тархалттай.
+
+$PM_{2.5}$ дараалалд $T_n=`r inv_y["Tn"]`$ ($E[T_n]=`r inv_y["ET"]`$), $T_n^*=`r f3(inv_y["z"], 2)`$, $p`r pe3(inv_y["p"])`$ гарсан тул санамсаргүй гэсэн таамаглалыг **няцаав**. Инверсийн тоо хүлээгдэхээс их тул $PM_{2.5}$ цаг хугацааны явцад буурах хандлагатай. Температурын хувьд $T_n^*=`r f3(inv_t["z"], 2)`$, $p`r pe3(inv_t["p"])`$ гарсан. Энэ шинжүүр нь зөвхөн өсөх эсвэл буурах хандлагыг барьдаг бөгөөд улирлын мөчлөгийг (өсөөд буурдаг) илрүүлэхгүй тул үүнээс температурын сарууд хараат бус гэж дүгнэхгүй.
+
+Иймд энэ бүлгийн $p$-утгууд **нэрлэсэн** гэж үзэж, үр дүнг нэмэлт шалгалтаар (жилээр хослуулсан $t$-шинжүүр, босгын мэдрэмж) давхар батлав.
+:::
+
+## Хүйтэн ба дулаан сарын PM2.5-ын тархалт {#sec-member3-groups}
+
+**Таамаглал.** $X_1,\dots,X_{n}$ нь хүйтэн сарын, $Y_1,\dots,Y_{m}$ нь дулаан сарын $PM_{2.5}$ ($\mu\text{g/m}^3$) гэе. Энэ нь тайлангийн 1.4-д дурдсан **2-р таамаглал** юм.
+
+$$
+H_0:\ F_X(x)=F_Y(x)\ \ \forall x,\qquad H_1:\ F_X(x)\neq F_Y(x).
+$$
+
+```{r}
+#| label: tbl-m3-desc
+#| tbl-cap: "Хүйтэн ба дулаан сарын PM2.5-ын (µg/m³) тоон характеристик"
+#| code-fold: true
+#| code-summary: "Бүлгийн дескриптив статистикийн R код"
+knitr::kable(desc_g, digits = 2, align = "lrrrrrrrr")
+```
+
+```{r}
+#| label: fig-m3-groups
+#| fig-cap: "Зүүн талд хүйтэн ба дулаан сарын PM2.5-ын хайрцагт график (цэг бүр нэг сар). Баруун талд эмпирик тархалтын функцууд. Босоо тасархай шугам Колмогоровын зай $D$ хамгийн их болсон цэгийг заана."
+#| fig-alt: "Хүйтэн ба дулаан сарын PM2.5-ын хайрцагт график ба хоёр бүлгийн эмпирик тархалтын функц."
+#| fig-width: 9
+#| fig-height: 4.4
+#| code-fold: true
+#| code-summary: "Зураг байгуулах R код"
+col_c <- "#2C6FBB"; col_w <- "#D9822B"
+par(mfrow = c(1, 2), mar = c(4.2, 4.2, 2.2, 1))
+boxplot(pm25_ug ~ season_group, data = m3, col = adjustcolor(c(col_c, col_w), .35),
+        border = c(col_c, col_w), outline = FALSE, ylab = "PM2.5 (µg/m³)", xlab = "",
+        names = c("Хүйтэн (< 0°C)", "Дулаан (≥ 0°C)"), main = "Бүлгээр харьцуулсан хайрцаг")
+set.seed(1)
+stripchart(pm25_ug ~ season_group, data = m3, vertical = TRUE, method = "jitter", jitter = .12,
+           pch = 19, cex = .7, col = adjustcolor(c(col_c, col_w), .75), add = TRUE)
+xs <- sort(unique(m3$pm25_ug)); Fc <- ecdf(cold); Fw <- ecdf(warm)
+x_star <- xs[which.max(abs(Fc(xs) - Fw(xs)))]
+plot(Fc, verticals = TRUE, do.points = FALSE, col = col_c, lwd = 2, xlim = c(0, 190),
+     main = "Эмпирик тархалтын функц", xlab = "PM2.5 (µg/m³)", ylab = expression(F[n](x)))
+plot(Fw, verticals = TRUE, do.points = FALSE, col = col_w, lwd = 2, add = TRUE)
+segments(x_star, Fw(x_star), x_star, Fc(x_star), lty = 2, lwd = 2)
+legend("bottomright", c("Хүйтэн", "Дулаан"), col = c(col_c, col_w), lwd = 2, bty = "n")
+```
+
+[@fig-m3-groups]-д хоёр тархалт бараг давхцахгүй байна. Хүйтэн саруудын медиан **`r f3(median(cold), 1)` µg/m³**, дулаан саруудынх **`r f3(median(warm), 1)` µg/m³** байв. Хүйтэн саруудын дөрөвний нэг нь $`r f3(unname(quantile(cold, .25)), 1)`$-аас дээш, харин дулаан саруудын дөрөвний гурав нь $`r f3(unname(quantile(warm, .75)), 1)`$-аас доош байна.
+
+### Алхам 1. Смирновын шинжүүр (лекц IX)
+
+Колмогоровын зай $D_{n,m}=\sup_x|F_{X,n}(x)-F_{Y,m}(x)|$. Тэг таамаглал үнэн үед $\sqrt{\tfrac{nm}{n+m}}\,D_{n,m}$ нь Колмогоровын тархалттай тул критик муж $C=\left\{\sqrt{\tfrac{nm}{n+m}}\,D_{n,m}>\lambda_{1-\alpha}\right\}$, энд $\lambda_{0.95}=1.3581$ ($\lambda_{0.99}=1.6276$). Лекц IX-д `ks.test(exact = FALSE)` нь давхардсан утгагүй өгөгдөлд тохирно гэж заасан. Манай дулаан бүлгийн өгөгдөлд давхардсан утга `r ifelse(dup_w, "байгаа", "байхгүй")`, хүйтэн бүлэгт `r ifelse(dup_c, "байгаа", "байхгүй")`. Иймд лекцийн дагуу өгөгдөлд `jitter()` -ээр жижиг шуугиан нэмж давхардлыг арилгаад шинжүүрийг ажиллуулав.
+
+```{r}
+#| label: m3-ks-code
+#| eval: false
+#| code-fold: true
+#| code-summary: "Смирновын шинжүүрийн R код"
+x |> duplicated() |> any()                      # давхардал шалгах
+set.seed(2403); xj <- jitter(cold); yj <- jitter(warm)
+ks.test(x = xj, y = yj, alternative = "two.sided", exact = FALSE)
+```
+
+Үр дүн: $D_{n,m}=`r f3(ks_D, 3)`$, $\sqrt{nm/(n+m)}\,D_{n,m}=`r f3(ks_stat, 3)`$ нь $\lambda_{0.95}=1.3581$-ээс хол давсан бөгөөд $p`r pe3(ks_t$p.value)`$. Иймд $H_0$-ийг няцаана.
+
+Лекцийн бүүтстрэп схемээр шинжүүрийн чанарыг шалгав (2 000 давталт). Өрсөлдөгч таамаглал үнэн үед ($X$, $Y$ түүврээс дахин түүвэрлэж) $H_0$-ийг няцаах магадлал буюу **чадал** $1-\beta\approx`r f3(ks_pw, 3)`$ гарлаа. Тэг таамаглал үнэн үед (хоёр түүвэр нэгтгэж сэлгэн хуваахад) **I төрлийн алдаа** $\hat\alpha=`r f3(ks_t1, 4)`$ нь $\alpha=0.05$-аас ихгүй байна. Тэгэхээр шинжүүр манай өгөгдөл дээр ялгааг найдвартай илрүүлж, хуурамч ялгааг ихээр өгөхгүй байна.
+
+### Алхам 2. Хи-квадрат шинжүүр (лекц IX)
+
+$PM_{2.5}$-ын утгыг нэгдсэн түүврийн квартилиар $s=4$ мужид хуваан хоёр бүлгийн давтамжийг харьцуулав. $H_0$: бүлгүүд ижил тархалттай, өөрөөр хэлбэл мужид орох магадлал хоёр бүлэгт ижил. Статистик $\chi^2=\sum_{r}\sum_{j}\dfrac{(\nu_{r,j}-n_j\nu_{r,\cdot}/n)^2}{n_j\nu_{r,\cdot}/n}$ нь $\chi^2_{(s-1)(k-1)}$ тархалттай.
+
+```{r}
+#| label: tbl-m3-hom
+#| tbl-cap: "PM2.5-ын нэгдсэн квартилийн мужид хүйтэн, дулаан сарууд хэрхэн орсон"
+#| code-fold: true
+#| code-summary: "Хүснэгтийн R код"
+knitr::kable(hom_tab, align = "rrrr")
+```
+
+```{r}
+#| label: m3-hom-code
+#| eval: false
+#| code-fold: true
+#| code-summary: "Нэгэн төрлийн байдлын хи-квадрат шинжүүрийн R код"
+chisq.test(hom_tab, correct = FALSE)
+chisq.test(hom_tab, simulate.p.value = TRUE, B = 10000)
+```
+
+$\chi^2=`r f3(unname(hom$statistic), 2)`$, чөлөөний зэрэг $(2-1)(4-1)=3$, критик утга $\chi^2_{3,0.95}=`r f3(hom_crit, 3)`$, $p`r pe3(hom$p.value)`$. Хүлээгдэх давтамжийн хамгийн бага нь $`r f3(min(hom$expected), 2)`$ тул асимптот тархалт хэрэглэх нөхцөл хангагдсан. Лекцийн дагуу симуляцтай $p$-утга мөн (`simulate.p.value = TRUE`, 10 000) $`r f3(hom_sim$p.value, 4)`$ гарсан. $H_0$-ийг няцаана.
+
+### Алхам 3. Хоёр түүврийн t ба F шинжүүр (лекц XIII)
+
+Хоёр бүлгийн дундаж, дисперсийг лекцийн $t$, $F$-шинжүүрээр харьцуулахын тулд эхлээд хэвийн тархалтыг шалгав. Шапиро–Уилкийн шинжүүр анхны $PM_{2.5}$-д хэвийн гэсэн таамаглалыг няцаав (хүйтэн $p`r pe3(sw["cold_raw"])`$, дулаан $p`r pe3(sw["warm_raw"])`$). Лекц XVI-ийн хурд, зайн жишээнд үзсэнтэй адил логарифм хувиргалт хийвэл хэвийн тархалтад ойртож, хүйтэн бүлэгт $p`r pe3(sw["cold_log"])`$, дулаан бүлэгт $p`r pe3(sw["warm_log"])`$ гарч **хэвийн гэсэн таамаглал үл няцаагдав** (дулаан бүлгийн $p$-утга 0.05-ын хилд ойр). Иймд $\ln PM_{2.5}$ дээр $F$-шинжүүрээр дисперсийн тэнцүү байдлыг шалгав: $F=`r f3(unname(vt$statistic), 3)`$, чөлөөний зэрэг $(`r vt$parameter[1]`,\,`r vt$parameter[2]`)$, $p`r pe3(vt$p.value)`$. Дисперс тэнцүү гэсэн таамаглал няцаагдсангүй. Тиймээс лекцийн ижил дисперстэй хоёр түүврийн $t$-шинжүүр (`var.equal = TRUE`) зөв нөхцөлд хэрэглэгдэнэ.
+
+```{r}
+#| label: m3-t-code
+#| eval: false
+#| code-fold: true
+#| code-summary: "Шапиро–Уилк, F ба t-шинжүүрийн R код"
+shapiro.test(log(cold)); shapiro.test(log(warm))
+var.test(log(cold), log(warm), ratio = 1)
+t.test(x = log(cold), y = log(warm), alternative = "two.sided", mu = 0,
+       paired = FALSE, var.equal = TRUE)
+```
+
+$t=`r f3(unname(tt$statistic), 2)`$, чөлөөний зэрэг $`r unname(tt$parameter)`$, $p`r pe3(tt$p.value)`$. $\ln PM_{2.5}$-ын дундажуудын зөрүү $`r f3(unname(tt$estimate[1] - tt$estimate[2]), 3)`$, 95%-ийн итгэх завсар [$`r f3(tt$conf.int[1], 3)`$; $`r f3(tt$conf.int[2], 3)`$]. Үүнийг буцааж хувиргавал хүйтэн саруудын геометр дундаж дулаан саруудынхаас **$`r f3(geo_ratio, 2)`$ дахин** их (95%-ийн завсар [$`r f3(geo_ci[1], 2)`$; $`r f3(geo_ci[2], 2)`$]). Лекцийн нөлөөний хэмжээ Коэний $d=\dfrac{\bar X-\bar Y}{S_p}=`r f3(cohen_d, 2)`$ нь 0.8-аас хол их буюу "их" нөлөө (Коэний шатлал 0.2; 0.5; 0.8).
+
+### Алхам 4. Жилээр хослуулсан холбоост t-шинжүүр (лекц XIII)
+
+Дараалсан саруудыг хараат бус гэж үзэх боломжгүй тул (дээрх инверсийн шинжүүр) нэг жилийн саруудыг нэгтгэв. Жил бүрийн хүйтэн ба дулаан саруудын $\ln PM_{2.5}$-ын дунджийг тооцож, есөн жилийн хосыг холбоост $t$-шинжүүрээр шалгав. Энэ нь тархалтын бүрэн ижил эсэхээс илүү **түвшний ялгаа жил бүр давтагдсан эсэх** асуулт юм.
+
+```{r}
+#| label: tbl-m3-years
+#| tbl-cap: "Жил бүрийн хүйтэн ба дулаан сарын PM2.5-ын геометр дундаж (µg/m³) ба харьцаа"
+#| code-fold: true
+#| code-summary: "Жилээр хослуулсан хүснэгтийн R код"
+knitr::kable(yr[, c("Жил", "Хүйтэн сар", "Дулаан сар", "Хүйтэн, геометр дундаж", "Дулаан, геометр дундаж", "Харьцаа")],
+             digits = 1, row.names = FALSE, align = "rrrrrr")
+```
+
+```{r}
+#| label: m3-paired-code
+#| eval: false
+#| code-fold: true
+#| code-summary: "Холбоост t-шинжүүрийн R код"
+shapiro.test(yr$lc - yr$lw)
+t.test(x = yr$lc, y = yr$lw, paired = TRUE)
+```
+
+Жил бүрийн зөрүүнд Шапиро–Уилкийн шинжүүр $p`r pe3(sw_d$p.value)`$ өгсөн тул хэвийн гэсэн таамаглал няцаагдсангүй. Холбоост $t=`r f3(unname(pt_t$statistic), 2)`$, чөлөөний зэрэг $`r unname(pt_t$parameter)`$, $p`r pe3(pt_t$p.value)`$, зөрүүний 95%-ийн завсар \[$`r f3(pt_t$conf.int[1], 3)`$; $`r f3(pt_t$conf.int[2], 3)`$\]. Жил бүр хүйтэн саруудын геометр дундаж дулаанаас `r f3(min(yr$Харьцаа), 1)`–`r f3(max(yr$Харьцаа), 1)` дахин их байв.
+
+**Дүгнэлт.** Смирнов, хи-квадрат, $t$-шинжүүр бүгд $H_0$-ийг няцааж, жилээр хослуулсан шалгалт мөн адил дүгнэлт өгсөн. Тиймээс хүйтэн ба дулаан сарын $PM_{2.5}$-ын тархалт **ялгаатай**: хүйтэн саруудад $PM_{2.5}$ илүү өндөр. Бүлгийг температураар тодорхойлсон тул энэ нь халаалтын улирлыг шууд тусгасан ялгаа гэдгийг анхаарна.
+
+::: callout-tip
+## Энгийн хэлээр
+
+Хүйтэн саруудын агаар дулаан саруудынхаас дандаа илүү бохир байв: медиан `r f3(median(cold), 0)` ба `r f3(median(warm), 0)` µg/m³. Мөн жил бүр ийм байсан (`r n_yr` жилийн `r n_yr`-д). Тиймээс хоёр бүлгийг "адил" гэж үзэх боломжгүй.
+:::
+
+## Температурын бүлэг ба PM2.5-ын ангиллын хамаарал {#sec-member3-independence}
+
+**Таамаглал.** $PM_{2.5}$-ыг түүврийн медиан $`r f3(m3_cut, 2)`$ µg/m³-ээр "медианаас бага буюу тэнцүү" ба "медианаас их" гэж ангилав. Температурын бүлэг $A$, $PM_{2.5}$-ын ангилал $B$ гэе. Лекц X-ийн дагуу
+
+$$
+H_0:\ P(A=a_i,\,B=b_j)=P(A=a_i)\,P(B=b_j)\ \ \forall\, i,j,\qquad H_1:\ \text{ядаж нэг } (i,j)\text{-д тэнцэхгүй}.
+$$
+
+```{r}
+#| label: tbl-m3-table
+#| tbl-cap: "Температурын бүлэг ба PM2.5-ын ангиллын хамтын давтамж (сарын тоо) ба мөр доторх хувь"
+#| code-fold: true
+#| code-summary: "Хамтын давтамж ба хувийн R код"
+tab_show <- cbind(as.data.frame.matrix(m3_table),
+                  `Нийт` = rowSums(m3_table),
+                  `Медианаас их, %` = round(100 * rowp[, 2], 1))
+knitr::kable(tab_show, align = "rrrr")
+```
+
+```{r}
+#| label: fig-m3-bars
+#| fig-cap: "Температурын бүлэг бүрт PM2.5 медианаас их ба бага саруудын эзлэх хувь."
+#| fig-alt: "Хүйтэн, дулаан бүлгийн PM2.5-ын ангиллын хувийг харуулсан давхарласан баганан график."
+#| fig-width: 6.2
+#| fig-height: 3.8
+#| code-fold: true
+#| code-summary: "Зураг байгуулах R код"
+par(mar = c(4.2, 4.2, 1.5, 1))
+bp <- barplot(t(100 * rowp), beside = FALSE, names.arg = c("Хүйтэн (< 0°C)", "Дулаан (≥ 0°C)"),
+              col = c("#9CC3E6", "#C0504D"), ylab = "Бүлэг доторх хувь, %", ylim = c(0, 100), border = "white")
+text(bp, 100 * rowp[, 1] / 2, paste0(f3(100 * rowp[, 1], 1), "%"))
+text(bp, 100 * rowp[, 1] + 100 * rowp[, 2] / 2, paste0(f3(100 * rowp[, 2], 1), "%"), col = "white")
+legend("topright", legend = c("Медианаас бага буюу тэнцүү", "Медианаас их"), fill = c("#9CC3E6", "#C0504D"),
+       bty = "n", cex = .85, inset = c(0, -0.02))
+```
+
+Хүйтэн саруудын $`r f3(100 * rowp[1, 2], 1)`\%$ нь $PM_{2.5}$ медианаас өндөр байхад дулаан саруудын зөвхөн $`r f3(100 * rowp[2, 2], 1)`\%$ нь тийм байв. Зөрүү $`r f3(100 * (rowp[1, 2] - rowp[2, 2]), 1)`$ хувийн пункт.
+
+**Хи-квадрат шинжүүр (лекц X).** Статистик нь
+
+$$
+\chi^2=\sum_{i=1}^{s}\sum_{j=1}^{k}\frac{\left(\nu_{i,j}-\nu_{i,\cdot}\nu_{\cdot,j}/n\right)^2}{\nu_{i,\cdot}\nu_{\cdot,j}/n}
+$$
+
+ба $H_0$ үнэн, $n$ их үед $\chi^2_{(s-1)(k-1)}$ тархалттай. Энд $(s-1)(k-1)=1$ чөлөөний зэрэгтэй, $\alpha=0.05$ үеийн критик утга $\chi^2_{1,0.95}=`r f3(crit_chi1, 3)`$. Хүлээгдэх давтамжийн хамгийн бага утга $`r f3(min(ct$expected), 2)`$ нь 5-аас их тул асимптот тархалт хэрэглэх нөхцөл хангагдсан.
+
+```{r}
+#| label: m3-chisq-code
+#| eval: false
+#| code-fold: true
+#| code-summary: "Хи-квадрат шинжүүрийн R код"
+chisq.test(m3_table, correct = FALSE)                          # лекцийн шинжүүр
+chisq.test(m3_table, simulate.p.value = TRUE, B = 10000)       # симуляцаар p-утга
+```
+
+$\chi^2=`r f3(unname(ct$statistic), 2)`$ нь критик утга $`r f3(crit_chi1, 3)`$-ээс хол давсан, $p`r pe3(ct$p.value)`$. Лекцийн дагуу симуляцтай $p$-утга (10 000 давталт) $`r f3(ct_sim$p.value, 4)`$ гарсан нь мөн адил дүгнэлт өгч байна. Иймд $H_0$-ийг няцаана.
+
+**Мэдрэмжийн шинжилгээ.** Медиан нь түүвэрээс гарсан сонголттой босго тул $PM_{2.5}$-ыг 25, 50, 75 хувийн босгоор хоёр ангилалд, мөн гурван тэнцүү ангилалд ($2\times 3$ хүснэгт, $\mathrm{df}=2$) хуваан хи-квадрат шинжүүрийг давтав.
+
+```{r}
+#| label: tbl-m3-sens
+#| tbl-cap: "PM2.5-ын ангиллын босгыг өөрчилсөн үеийн χ² шинжүүрийн үр дүн"
+#| code-fold: true
+#| code-summary: "Мэдрэмжийн шинжилгээний R код"
+sens_show <- sens
+sens_show$`p-утга` <- p3(sens$`p-утга`)
+knitr::kable(sens_show, digits = c(0, 2, 2, 3, 2), align = "lrrrr")
+```
+
+Гурван босго бүрт $p<0.001$ байв. $2\times 3$ хүснэгтэд $\chi^2_2=`r f3(unname(ct3$statistic), 2)`$, $p`r pe3(ct3$p.value)`$ гарсан. Хүйтэн саруудын `r t3[1, 3]` нь "их", `r t3[1, 1]` нь "бага" ангилалд орсон бол дулаан саруудын `r t3[2, 1]` нь "бага", `r t3[2, 3]` нь "их" ангилалд орсон. Иймд дүгнэлт босгоос хамаарахгүй.
+
+**Дүгнэлт ба хязгаарлалт.** $H_0$-ийг няцааж, температурын бүлэг ба $PM_{2.5}$-ын ангилал **хамааралтай** гэж үзнэ. Хоёр зүйлийг анхаарна. Нэгдүгээрт, бүлгийг сарын температураас тодорхойлсон тул энэ шалгалт нь температур ба $PM_{2.5}$-ын хамаарлыг хоёр ангиллын хэлбэрээр дахин харуулж буй хэрэг бөгөөд тусдаа шинэ хамаарал нээж буй зүйл биш. Хоёрдугаарт, $\chi^2$ шинжүүр сар бүрийг хараат бус гэж үздэг тул $p$-утга нэрлэсэн. Гэхдээ хоёр бүлгийн зөрүү $`r f3(100 * (rowp[1, 2] - rowp[2, 2]), 0)`$ хувийн пункт байгаа нь маш том тул энэ нь дүгнэлтийг өөрчлөх магадлал бага.
+
+::: callout-tip
+## Энгийн хэлээр
+
+Сарын PM2.5-ыг "өндөр" эсвэл "бага" гэж ангилахад температурын бүлэг үүнийг бараг тодорхойлж байна: хүйтэн сарын `r f3(100 * rowp[1, 2], 0)`% нь өндөр, дулаан сарын `r f3(100 * rowp[2, 2], 0)`% нь өндөр. Гэхдээ бүлгийг температураар зааглаж авсан тул энэ нь 5.1-ийн дүгнэлтийг өөр хэлбэрээр давтаж буй хэрэг юм.
+:::
+
+## Температур ба PM2.5-ын корреляци {#sec-member3-correlation}
+
+**Таамаглал ба нөхцөл.** $(T_i, Y_i)$, $i=1,\dots,n$ нь температур, $PM_{2.5}$-ын холбоост түүвэр, $\rho$ нь корреляцийн коэффициент гэе. Лекц XVI-д $(X,Y)$ нь хоёр хэмжээст хэвийн тархалттай гэж үзээд
+
+$$
+H_0:\ \rho=0\ \ (\text{хамааралгүй}),\qquad H_1:\ \rho\neq 0
+$$
+
+таамаглалыг үнэний орын харьцаат шинжүүрээр шалгадаг бөгөөд энэ нь $t$-шинжүүртэй эквивалент. Шапиро–Уилкийн шинжүүр температурт $p`r pe3(sw_cor["temp"])`$, $PM_{2.5}$-д $p`r pe3(sw_cor["pm"])`$ өгсөн тул хоёр хэмжээст хэвийн гэсэн нөхцөл яв цав биелэхгүй. Лекцийн хурд ба тоормослох зайн жишээнд үзсэнтэй адил логарифм хувиргалт хийвэл хэвийн тархалтаас хазайлт мэдэгдэхүйц багасдаг боловч ($\ln PM_{2.5}$-д $p`r pe3(sw_cor["lpm"])`$) нөхцөл яв цав биелэхгүй хэвээр. Иймд хоёр масштабыг зэрэгцүүлэн харуулж, дүгнэлт хоёуланд нь ижил эсэхийг шалгав.
+
+```{r}
+#| label: fig-m3-cor
+#| fig-cap: "Дээд талд температур ба PM2.5 (зүүн), температур ба ln PM2.5 (баруун). Үргэлжилсэн шулуун нь хамгийн бага квадратын шулуун, тасархай муруй нь lowess. Доод талд сар бүрийн дундажийг хассан хазайлтын диаграмм."
+#| fig-alt: "Температур ба PM2.5-ын болон ln PM2.5-ын цэгэн диаграмм, мөн улирлын мөчлөгийг арилгасан хазайлтын диаграмм."
+#| fig-width: 9.4
+#| fig-height: 8.6
+#| code-fold: true
+#| code-summary: "Зураг байгуулах R код"
+par(mfrow = c(2, 2), mar = c(4.2, 4.2, 2.4, 1))
+is_cold <- m3$season_group == levels(m3$season_group)[1]
+pch_ <- ifelse(is_cold, 19, 17); col_ <- adjustcolor(ifelse(is_cold, "#2C6FBB", "#D9822B"), .8)
+plot(pm25_ug ~ temp, data = m3, pch = pch_, col = col_, xlab = "Температур (°C)", ylab = "PM2.5 (µg/m³)",
+     main = "Анхны масштаб")
+abline(lm(pm25_ug ~ temp, data = m3), lwd = 2); lines(lowess(m3$temp, m3$pm25_ug, f = .6), lty = 2, lwd = 2, col = "#C0504D")
+abline(v = 0, col = "grey60", lty = 3)
+legend("topright", c("Хүйтэн", "Дулаан", "МБК шулуун", "lowess"), pch = c(19, 17, NA, NA), lty = c(NA, NA, 1, 2),
+       lwd = c(NA, NA, 2, 2), col = c("#2C6FBB", "#D9822B", "black", "#C0504D"), bty = "n", cex = .8)
+plot(lpm ~ temp, data = m3, pch = pch_, col = col_, xlab = "Температур (°C)", ylab = "ln PM2.5", main = "Логарифм масштаб")
+abline(lm(lpm ~ temp, data = m3), lwd = 2); lines(lowess(m3$temp, m3$lpm, f = .6), lty = 2, lwd = 2, col = "#C0504D")
+abline(v = 0, col = "grey60", lty = 3)
+plot(pm_anom ~ temp_anom, data = m3, pch = 19, col = adjustcolor("#5B7F3A", .75), xlab = "Температурын хазайлт (°C)",
+     ylab = "PM2.5-ын хазайлт (µg/m³)", main = "Сарын дундажийг хассан")
+abline(lm(pm_anom ~ temp_anom, data = m3), lwd = 2); abline(h = 0, v = 0, col = "grey70", lty = 3)
+points(m3$temp_anom[i_out], m3$pm_anom[i_out], cex = 2, lwd = 2, col = "#C0504D")
+plot(lpm_anom ~ temp_anom, data = m3, pch = 19, col = adjustcolor("#5B7F3A", .75), xlab = "Температурын хазайлт (°C)",
+     ylab = "ln PM2.5-ын хазайлт", main = "Сарын дундажийг хассан, ln масштаб")
+abline(lm(lpm_anom ~ temp_anom, data = m3), lwd = 2); abline(h = 0, v = 0, col = "grey70", lty = 3)
+```
+
+[@fig-m3-cor]-ийн дээд хэсэгт хамаарал сөрөг, бараг шулуун байна. Логарифм масштабт цэгүүд шулуун шугамын дагуу илүү жигд байрлаж байгаа нь хамаарлыг шугаман загвараар тайлбарлах нь логарифм масштабт илүү зохистой гэдгийг харуулна.
+
+**Пирсоны коэффициент ба хамааралгүй байдлын шинжүүр.** Түүврийн корреляцийн коэффициент $R=\dfrac{\sum_i(T_i-\bar T)(Y_i-\bar Y)}{\sqrt{\sum_i(T_i-\bar T)^2\sum_i(Y_i-\bar Y)^2}}$. $H_0:\rho=0$-ийн $t$-шинжүүрийн критик муж $\left\{\dfrac{|R|\sqrt{n-2}}{\sqrt{1-R^2}}\ge t_{n-2,1-\alpha/2}\right\}$, үнэний орын харьцаат шинжүүрийн критик муж $\{-n\ln(1-R^2)\ge\chi^2_{1,1-\alpha}\}$ ба $\chi^2_{1,0.95}=`r f3(crit_chi1, 3)`$.
+
+```{r}
+#| label: tbl-m3-cor
+#| tbl-cap: "Температур ба PM2.5-ын Пирсоны корреляци, t ба үнэний орын харьцаат шинжүүр (n = 106 сар)"
+#| code-fold: true
+#| code-summary: "Корреляцийн хүснэгтийн R код"
+cor_tab <- data.frame(
+  Масштаб = c("PM2.5", "ln PM2.5"),
+  `R` = c(r_raw, r_ln),
+  `t` = c(unname(cr$statistic), unname(cl$statistic)),
+  `p-утга (t)` = p3(c(cr$p.value, cl$p.value)),
+  `95% итгэх завсар` = c(sprintf("[%.3f; %.3f]", cr$conf.int[1], cr$conf.int[2]),
+                         sprintf("[%.3f; %.3f]", cl$conf.int[1], cl$conf.int[2])),
+  `R²` = c(r_raw^2, r_ln^2),
+  `−n·ln(1−R²)` = c(lr_raw, lr_ln),
+  check.names = FALSE)
+knitr::kable(cor_tab, digits = 3, align = "lrrrcrr")
+```
+
+```{r}
+#| label: m3-cor-code
+#| eval: false
+#| code-fold: true
+#| code-summary: "cor.test R код"
+cor.test(x = m3$temp, y = m3$pm25_ug)
+cor.test(x = m3$temp, y = log(m3$pm25_ug))
+```
+
+Анхны масштабт $R=`r f3(r_raw, 3)`$ ($t=`r f3(unname(cr$statistic), 2)`$, $p`r pe3(cr$p.value)`$), $\ln PM_{2.5}$-тай $R=`r f3(r_ln, 3)`$ ($t=`r f3(unname(cl$statistic), 2)`$, $p`r pe3(cl$p.value)`$). Үнэний орын харьцаат статистик харгалзан $`r f3(lr_raw, 1)`$ ба $`r f3(lr_ln, 1)`$ нь критик утга $`r f3(crit_chi1, 3)`$-ээс хол давсан тул $H_0:\rho=0$-ийг хоёр масштабт няцаана. Хоёр шинжүүр эквивалент гэдгийг $t=R\sqrt{n-2}/\sqrt{1-R^2}=`r f3(t_chk, 2)`$ нь `cor.test`-ийн $t$-тэй давхцаж байгаа нь харуулна. $R^2=`r f3(r_raw^2, 3)`$ ба логарифм масштабт $R^2=`r f3(r_ln^2, 3)`$ байна. Энэ нь температур $\ln PM_{2.5}$-ын вариацын ойролцоогоор $`r f3(100 * r_ln^2, 0)`\%$-ийг тайлбарлана гэсэн үг.
+
+**Хамаарал бүлэг дотор хадгалагдах уу?** Хүйтэн ба дулаан бүлэг тус бүрд $\ln PM_{2.5}$ ба температурын корреляцийг шалгав.
+
+```{r}
+#| label: tbl-m3-within
+#| tbl-cap: "Температурын бүлэг доторх корреляци (ln PM2.5)"
+#| code-fold: true
+#| code-summary: "Бүлэг доторх корреляцийн R код"
+w <- data.frame(Бүлэг = levels(m3$season_group),
+                n = c(n_c, n_w),
+                `R` = sapply(within, function(x) unname(x$estimate)),
+                `t` = sapply(within, function(x) unname(x$statistic)),
+                `p-утга` = p3(sapply(within, function(x) x$p.value)),
+                check.names = FALSE)
+knitr::kable(w, digits = 3, align = "lrrrr")
+```
+
+Хүйтэн саруудад $R=`r f3(within[[1]]$estimate, 2)`$, дулаан саруудад $R=`r f3(within[[2]]$estimate, 2)`$ байна. Бүлэг дотор ч хамаарал сөрөг, статистик ач холбогдолтой хэвээр. Өөрөөр хэлбэл $R=`r f3(r_ln, 2)`$ нь зөвхөн "өвөл–зун" гэсэн хоёр бүлгийн ялгаанаас үүссэн биш.
+
+**Улирлын мөчлөгийг арилгавал юу үлдэх вэ?** Хоёр хувьсагчаас хуанлийн сар бүрийн (1–12) дундажийг хасч хазайлт үүсгэв. Ингэснээр "өвөл хүйтэн, тиймээс бохир" гэсэн жил бүр давтагддаг хэв маягийг арилгаж, тухайн сарын ердийн температураас хазайх нь $PM_{2.5}$-ын ердийн түвшингээс хазайхтай холбоотой эсэхийг шалгана.
+
+```{r}
+#| label: tbl-m3-anom
+#| tbl-cap: "Улирлын мөчлөгийг арилгасан хазайлтуудын корреляци"
+#| code-fold: true
+#| code-summary: "Хазайлтын корреляцийн R код"
+an <- data.frame(
+  Өгөгдөл = c("PM2.5-ын хазайлт", "ln PM2.5-ын хазайлт",
+              paste0("PM2.5-ын хазайлт (", out_date, "-ийг хасвал)"), paste0("ln PM2.5-ын хазайлт (", out_date, "-ийг хасвал)")),
+  `R` = c(ca_raw$estimate, ca_ln$estimate, ca_raw_x$estimate, ca_ln_x$estimate),
+  `t` = c(ca_raw$statistic, ca_ln$statistic, ca_raw_x$statistic, ca_ln_x$statistic),
+  `p-утга` = p3(c(ca_raw$p.value, ca_ln$p.value, ca_raw_x$p.value, ca_ln_x$p.value)),
+  check.names = FALSE)
+knitr::kable(an, digits = 3, align = "lrrr", row.names = FALSE)
+```
+
+Анхны масштабт хазайлтуудын корреляци $R=`r f3(unname(ca_raw$estimate), 3)`$ ($p`r pe3(ca_raw$p.value)`$) байсан боловч [@fig-m3-cor]-ийн зүүн доод диаграммд тодруулсан нэг сар (`r out_date`) нөлөөлж байна. Тэр сар ердийн 1-р сараас ойролцоогоор $`r f3(m3$temp_anom[i_out], 0)`$ °C дулаан байсан бөгөөд $PM_{2.5}$ нь ердийнхөөс бага байв. Энэ сарыг хасвал $R=`r f3(unname(ca_raw_x$estimate), 3)`$ ($p`r pe3(ca_raw_x$p.value)`$) болж ач холбогдолгүй болно. Логарифм масштабт хазайлтуудын корреляци $R=`r f3(unname(ca_ln$estimate), 3)`$, $p`r pe3(ca_ln$p.value)`$ гарсан тул хамааралгүй гэсэн таамаглалыг няцаах үндэслэл **алга**. Иймд улирлын нөлөөг арилгасны дараа температур ба $PM_{2.5}$-ын хамаарал найдвартай илрээгүй гэж үзнэ. Мөн инверсийн шинжүүрээр $PM_{2.5}$ буурах хандлагатай байсан тул хазайлтуудад энэ хандлага ч нөлөөлсөн байж болно.
+
+**Дүгнэлт.** Бүх сарыг хамтад нь авбал $H_0:\rho=0$-ийг ($p<0.001$) няцааж, температур ба $PM_{2.5}$-ын хооронд **хүчтэй сөрөг** хамаарал байна: $R=`r f3(r_raw, 3)`$ (логарифм масштабт $`r f3(r_ln, 3)`$). Хамаарлын гол хэсэг улирлын мөчлөгөөр тайлбарлагдана, харин улирлыг арилгавал үлдэх хамаарал ач холбогдолгүй. Үүнийг хүйтэн сард халаалтын түлшний хэрэглээ нэмэгддэгтэй холбон тайлбарлах нь байгалийн таамаглал боловч энэ шинжилгээгээр батлагдахгүй. Корреляци нь шалтгаан–үр дагаврыг батлахгүй бөгөөд халаалтын улирал, температурын инверс зэрэг гуравдагч хүчин зүйл хоёуланд нөлөөлж болно.
+
+::: callout-tip
+## Энгийн хэлээр
+
+Температур буурах тусам PM2.5 өснө ($R=`r f3(r_raw, 2)`$). Гэхдээ энэ нь голдуу "өвөл халаалт эхэлдэг" гэсэн жилийн мөчлөгөөс үүдэлтэй. Мөчлөгийг хасаж үзвэл хамаарал үлдэхгүй. Тэгэхээр температур PM2.5-ыг өсгөдөг гэж шууд дүгнэж болохгүй.
+:::
+
+## Бүлгийн хураангуй ба регрессийн шинжилгээнд дамжуулах зүйл {#sec-member3-summary}
+
+```{r}
+#| label: tbl-m3-summary
+#| tbl-cap: "Гишүүн 3-ын шинжилгээний нэгдсэн хураангуй (α = 0.05)"
+#| code-fold: true
+#| code-summary: "Хураангуй хүснэгтийн R код"
+sm <- data.frame(
+  Асуулт = c("Тархалт ижил эсэх", "Тархалт ижил эсэх", "Дундаж ижил эсэх (ln масштаб)", "Бүлэг ба PM2.5-ын ангилал хамааралгүй эсэх",
+             "Температур ба PM2.5 хамааралгүй эсэх", "Улирлыг арилгасан хамаарал (ln масштаб)"),
+  Шинжүүр = c("Смирнов", "Хи-квадрат (нэгэн төрлийн)", "Хоёр түүврийн t", "Хи-квадрат (хамааралгүй)",
+              "Пирсоны t ба үнэний орын харьцаат", "Хазайлтуудын Пирсоны t"),
+  Статистик = c(sprintf("D = %.3f", ks_D), sprintf("χ² = %.2f", hom$statistic), sprintf("t = %.2f; d = %.2f", tt$statistic, cohen_d),
+                sprintf("χ² = %.2f", ct$statistic), sprintf("R = %.3f", r_raw), sprintf("R = %.3f", ca_ln$estimate)),
+  `p-утга` = c(p3(ks_t$p.value), p3(hom$p.value), p3(tt$p.value), p3(ct$p.value), p3(cr$p.value), p3(ca_ln$p.value)),
+  Шийдвэр = c("$H_0$ няцаав", "$H_0$ няцаав", "$H_0$ няцаав", "$H_0$ няцаав", "$H_0$ няцаав", "$H_0$ няцаагдсангүй"),
+  check.names = FALSE)
+knitr::kable(sm, align = "lllll")
+```
+
+Регрессийн бүлэгт ($Y=\beta_0+\beta_1X$) дамжуулах гурван зүйл:
+
+1.  Анхны масштабт $R^2=`r f3(r_raw^2, 3)`$ нь энгийн шугаман загварын $R^2$-тай тэнцүү байх ёстой. Лекц XVI-ийн жишээнд хэрэглэсэн шиг $\ln PM_{2.5}$-ыг хамааран хувьсагч болговол $R^2=`r f3(r_ln^2, 3)`$ болж загвар сайжирна.
+2.  Загварын оношлогоог (Residuals vs Fitted, Q–Q, Scale–Location диаграм) лекцийн дагуу хийж, үлдэгдэл хэвийн ба дисперс тогтмол эсэхийг Шапиро–Уилкийн шинжүүрээр шалгах нь зүйтэй.
+3.  $PM_{2.5}$ дараалал санамсаргүй биш (инверсийн шинжүүр $p`r pe3(inv_y["p"])`$) тул үлдэгдлүүд хоорондоо хамааралгүй эсэхийг мөн лекц X-ийн инверсийн шинжүүрээр шалгах хэрэгтэй. Хэрэв үлдэгдэл хамааралтай бол $\beta_1$-ийн $p$-утгыг нэрлэсэн гэж тайлбарлана.
