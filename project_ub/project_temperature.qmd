@@ -179,75 +179,60 @@ hist(df$temp,
      main = "Агаарын температурын тархалт", 
      xlab = "Температур (°C)", 
      ylab = "Сарын тоо", 
-     col = "#4A90E2", border = "white")
+     col = "#4A90E2", border = "white",
+     cex.main = 0.8)
+     
 
 hist(df$pm25_ug, 
      main = "PM2.5 агууламжийн тархалт", 
      xlab = "PM2.5 (µg/m³)", 
      ylab = "Сарын тоо", 
-     col = "#D9534F", border = "white")
+     col = "#D9534F", border = "white",
+     cex.main = 0.8)
 ```
 
-# Хугацааны цувааг огноо форматад шилжүүлэх
-df_plot <- df %>%
-  mutate(date_ym = as.Date(paste0(date, "-01")))
+```{r}
+# Огноог цэгцлэх
+df$date_ym <- as.Date(paste0(df$date, "-01"))
  
-# Хоёр босоо тэнхлэгийн масштабыг тааруулах коэффициент тооцоолох
-# Температур (-25°C-аас +25°C) ба PM2.5 (0-ээс 180 µg/m³)-ийг нэг талбайд багтаана
-scale_factor <- 4   # 1°C = 4 µg/m³ харьцаагаар масштаблав
-shift_val <- 100    # 0°C-ийн шугамыг графикийн голд (100 µg/m³ түвшинд) байрлуулна
+# Графикийн захын зайг тохируулах (баруун талд 2 дахь тэнхлэгийн бичиг багтах зай гаргана)
+par(mar = c(5, 4.5, 4, 4.5))
  
-ggplot(df_plot, aes(x = date_ym)) +
-  # 1. PM2.5 тоосонцрын муруй (Баруун тэнхлэгт харгалзана)
-  geom_line(aes(y = pm25_ug, color = "PM2.5 агууламж (µg/m³)"), linewidth = 1) +
-  geom_point(aes(y = pm25_ug, color = "PM2.5 агууламж (µg/m³)"), size = 1.5, alpha = 0.7) +
-  # 2. Агаарын температурын муруй (Зүүн тэнхлэгт харгалзана - масштаблагдсан)
-  geom_line(aes(y = temp * scale_factor + shift_val, color = "Агаарын температур (°C)"), linewidth = 1) +
-  geom_point(aes(y = temp * scale_factor + shift_val, color = "Агаарын температур (°C)"), size = 1.5, alpha = 0.7) +
-  # 0°C-ийн жишиг тасархай шугам
-  geom_hline(yintercept = shift_val, linetype = "dashed", color = "gray50", alpha = 0.6) +
-  # Хоёр талын босоо тэнхлэгийн тохиргоо
-  scale_y_continuous(
-    name = "PM2.5 агууламж (µg/m³)",
-    limits = c(0, 190),
-    sec.axis = sec_axis(
-      trans = ~ (. - shift_val) / scale_factor,
-      name = "Агаарын дундаж температур (°C)",
-      breaks = seq(-25, 25, by = 5)
-    )
-  ) +
-  # Хэвтээ тэнхлэг буюу Он-Сар тохиргоо
-  scale_x_date(
-    date_breaks = "1 year",
-    date_labels = "%Y",
-    expand = c(0.02, 0.02)
-  ) +
-  # Өнгө ба таних тэмдэг (Legend)
-  scale_color_manual(
-    name = "Үзүүлэлт:",
-    values = c(
-      "PM2.5 агууламж (µg/m³)" = "#D9534F",      # Улаан өнгө
-      "Агаарын температур (°C)" = "#2B6CB0"     # Цэнхэр өнгө
-    )
-  ) +
-  # Гарчиг ба загвар
-  labs(
-    title = "Улаанбаатар хотын агаарын температур ба PM2.5-ын динамик хамаарал (2018–2026)",
-    subtitle = "Зүүн тэнхлэг: PM2.5 (µg/m³) | Баруун тэнхлэг: Агаарын дундаж температур (°C)",
-    x = "Он, сар"
-  ) +
-  theme_minimal(base_size = 12) +
-  theme(
-    legend.position = "top",
-    plot.title = element_text(face = "bold", size = 13),
-    axis.title.y.left = element_text(color = "#D9534F", face = "bold"),
-    axis.text.y.left = element_text(color = "#D9534F"),
-    axis.title.y.right = element_text(color = "#2B6CB0", face = "bold"),
-    axis.text.y.right = element_text(color = "#2B6CB0"),
-    panel.grid.minor = element_blank()
-  )
-
-# Тархалтын шинжилгээ {#sec-distribution}
+# 1. Зүүн тэнхлэг: PM2.5 тоосонцрын график (Улаан шугам)
+plot(df$date_ym, df$pm25_ug,
+     type = "o", pch = 16, cex = 0.7, lwd = 2,
+     col = "#D9534F",
+     ylim = c(0, 190),
+     xlab = "Он, сар",
+     ylab = "PM2.5 агууламж (µg/m³)",
+     main = "Температур ба PM2.5-ын динамик хамаарал",
+     col.lab = "#D9534F", col.axis = "#D9534F")
+ 
+grid(col = "lightgray", lty = "dotted")
+ 
+# 2. Нэг график дээр давхарлаж зурах зөвшөөрөл
+par(new = TRUE)
+ 
+# 3. Баруун тэнхлэг: Агаарын температурын график (Цэнхэр шугам)
+plot(df$date_ym, df$temp,
+     type = "o", pch = 16, cex = 0.7, lwd = 2,
+     col = "#2B6CB0",
+     ylim = c(-25, 25),
+     axes = FALSE, xlab = "", ylab = "")
+ 
+# Баруун талын босоо тэнхлэг ба түүний нэрийг нэмэх
+axis(side = 4, col = "#2B6CB0", col.axis = "#2B6CB0", las = 1)
+mtext("Агаарын дундаж температур (°C)", side = 4, line = 3, col = "#2B6CB0")
+ 
+# 0°C-ийн жишиг тасархай шугам
+abline(h = 0, lty = 2, col = "gray50")
+ 
+# Дээд талын таних тэмдэг (Legend)
+legend("top", horiz = TRUE, bty = "n",
+       legend = c("PM2.5 агууламж (µg/m³)", "Агаарын температур (°C)"),
+       col = c("#D9534F", "#2B6CB0"),
+       lty = 1, lwd = 2, pch = 16)
+```
 
 2018 оны 1-р сараас 2026 оны 10-р сар хүртэлх хугацаанаас нэг сарыг тэнцүү магадлалаар сонгоё. Тухайн сарын Улаанбаатарын дундаж температурыг $X$ (°C), ажилласан станцуудын PM2.5 агууламжийн дунджийг $Y$ (µg/m³) гэе. Шинжилгээний нэгж нь **нэг сар**. Сар бүр ижил жинтэй. Цэвэрлэсэн өгөгдөлд хоёр үзүүлэлт зэрэг бүртгэгдсэн 106 сар дараалан байна.
 
@@ -265,7 +250,7 @@ num <- function(x, digits = 2) formatC(x, format = "f", digits = digits)
 p_sci <- function(x) formatC(x, format = "e", digits = 2)
 ```
 
-## Хэвийн ба лог-хэвийн тархалтын таамаглал {#sec-member2-normality}
+# Хэвийн ба лог-хэвийн тархалтын таамаглал {#sec-member2-normality}
 
 Температур, PM2.5 тус бүрд $H_0$ нь бүх сарын утга нэг хэвийн тархалттай, $H_1$ нь тэр тархалтаас зөрнө гэж томьёолов. PM2.5-ын бүх утга эерэг тул лог-хэвийн загварыг мөн шалгав. Энэ загварын $H_0$ нь $Y$-г µg/m³ нэгжээр илэрхийлсэн тоон утгын натурал логарифм $\ln Y$ хэвийн тархалттай, $H_1$ нь $\ln Y$ хэвийн тархалтаас зөрнө гэсэн таамаглал юм.
 
