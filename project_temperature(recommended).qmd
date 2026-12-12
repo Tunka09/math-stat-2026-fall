@@ -845,21 +845,15 @@ c_t <- t.test(log(c_cold), log(c_warm), var.equal = TRUE)
 
 | Гишүүн | Хариуцсан хэсэг, хийсэн ажил | Оролцоо (%) |
 |:---|:---|:---:|
-| О. Оюундарь | [бөглөх] | [ ] |
-| А. Оюун-Эрдэнэ | [бөглөх] | [ ] |
-| О. Тэмүүлэн | [бөглөх] | [ ] |
-| У. Түмэндэмбэрэл | [бөглөх] | [ ] |
+| О. Оюундарь |
+| А. Оюун-Эрдэнэ |
+| О. Тэмүүлэн |
+| У. Түмэндэмбэрэл |
 
 # Ашигласан материал {.unnumbered}
 
-- Box, G. E. P., & Cox, D. R. (1964). An analysis of transformations. *Journal of the Royal Statistical Society: Series B, 26*(2), 211–243.
-- Breusch, T. S., & Pagan, A. R. (1979). A simple test for heteroscedasticity and random coefficient variation. *Econometrica, 47*(5), 1287–1294.
-- Holm, S. (1979). A simple sequentially rejective multiple test procedure. *Scandinavian Journal of Statistics, 6*(2), 65–70.
-- Loy, A., & Korobova, J. (2023). Bootstrapping clustered data in R using lmeresampler. *The R Journal, 14*(4). <https://journal.r-project.org/articles/RJ-2023-015/>
-- NIST/SEMATECH. (n.d.). *e-Handbook of statistical methods: Chi-square test for the variance*. <https://www.itl.nist.gov/div898/handbook/eda/section3/eda358.htm>
-- R Core Team. (2026). *R: A language and environment for statistical computing*. R Foundation for Statistical Computing. <https://www.R-project.org/>
-- Shapiro, S. S., & Wilk, M. B. (1965). An analysis of variance test for normality (complete samples). *Biometrika, 52*(3–4), 591–611.
-- Smirnov, N. (1948). Table for estimating the goodness of fit of empirical distributions. *The Annals of Mathematical Statistics, 19*(2), 279–281.
-- Venables, W. N., & Ripley, B. D. (2002). *Modern applied statistics with S* (4th ed.). Springer.
-- Wickham, H., Averick, M., Bryan, J., Chang, W., McGowan, L. D., François, R., Grolemund, G., Hayes, A., Henry, L., Hester, J., Kuhn, M., Pedersen, T. L., Miller, E., Bache, S. M., Müller, K., Ooms, J., Robinson, D., Seidel, D. P., Spinu, V., ... Yutani, H. (2019). Welcome to the tidyverse. *Journal of Open Source Software, 4*(43), 1686. <https://doi.org/10.21105/joss.01686>
 - Үндэсний Статистикийн Хороо. (2026). *Агаарын дундаж температур; тоосонцор PM2.5, станцын байршил, сараар* [Өгөгдлийн сан]. <https://www.1212.mn>
+- [Лекцийн слайд](https://www.magadlal.com/download/course-10/lecture-slides.pdf)
+- [Статистик програмчлалын R хэл (2 дахь хэвлэлт), 2020 он](https://www.magadlal.com/book/4)
+- [Статистик програмчлалын R хэл номын нэмэлт сэдвүүд, 2024 он](https://www.magadlal.com/book/6)
+- Жамъяншарав, Б. (2023). *Математик статистик*. ISBN 978-9919-521-34-9.
