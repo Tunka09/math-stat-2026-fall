@@ -258,86 +258,384 @@ cat(sprintf(
 2018 оны 1-р сараас 2026 оны 10-р сар хүртэлх хугацаанаас нэг сарыг тэнцүү магадлалаар сонгоё. Тухайн сарын Улаанбаатарын дундаж температурыг $X$ (°C), ажилласан станцуудын PM2.5 агууламжийн дунджийг $Y$ (µg/m³) гэе. Шинжилгээний нэгж нь **нэг сар**. Сар бүр ижил жинтэй. Цэвэрлэсэн өгөгдөлд хоёр үзүүлэлт зэрэг бүртгэгдсэн 106 сар дараалан байна.
 
 ```{r}
-#| label: member2-distribution
-#| code-fold: true
-#| code-summary: "Дараагийн бүлгийн тооцоог ажиллуулах R код"
-source("member2/distribution.R", local = TRUE, encoding = "UTF-8")
-m2 <- run_member2(df, out_dir = "member2")
-m2d <- m2$data
-est <- m2$estimates
-sw <- m2$normality
-sg <- m2$signs
+#| label: m2-setup
+#| include: false
 num <- function(x, digits = 2) formatC(x, format = "f", digits = digits)
 p_sci <- function(x) formatC(x, format = "e", digits = 2)
+pv_txt <- function(p) ifelse(p < 0.001, "< 0.001", formatC(p, format = "f", digits = 3))
+m2d <- df[order(df$year, df$month), ]
+m2n <- nrow(m2d)
+m2_desc <- function(x) c(n = length(x), Дундаж = mean(x), СХ = sd(x), Медиан = median(x),
+                         IQR = IQR(x), Мин = min(x), Макс = max(x))
 ```
 
 # Хэвийн ба лог-хэвийн тархалтын таамаглал {#sec-member2-normality}
 
-Температур, PM2.5 тус бүрд $H_0$ нь бүх сарын утга нэг хэвийн тархалттай, $H_1$ нь тэр тархалтаас зөрнө гэж томьёолов. PM2.5-ын бүх утга эерэг тул лог-хэвийн загварыг мөн шалгав. Энэ загварын $H_0$ нь $Y$-г µg/m³ нэгжээр илэрхийлсэн тоон утгын натурал логарифм $\ln Y$ хэвийн тархалттай, $H_1$ нь $\ln Y$ хэвийн тархалтаас зөрнө гэсэн таамаглал юм.
+Температур, PM2.5 тус бүрд $H_0$: бүх сарын утга нэг хэвийн тархалттай, $H_1$: хэвийн биш. PM2.5 эерэг утгатай тул $\ln Y$-г мөн шалгав.
 
-| Шалгасан хувьсагч |   Сарын тоо |  Шапиро–Уилкийн $W$ |         Нэрлэсэн $p$-утга |
-|:-----------------|-----------------:|-----------------:|-----------------:|
-| Температур, $X$   | `r sw$n[1]` | `r num(sw$W[1], 4)` |  `r p_sci(sw$p_value[1])` |
-| PM2.5, $Y$        | `r sw$n[2]` | `r num(sw$W[2], 4)` |  `r p_sci(sw$p_value[2])` |
-| $\ln Y$           | `r sw$n[3]` | `r num(sw$W[3], 4)` | `r num(sw$p_value[3], 6)` |
+```{r}
+#| label: m2-normality
+#| code-fold: true
+#| code-summary: "Шапиро–Уилкийн шалгуурын R код"
+m2_sw <- list(`Температур, $X$` = m2d$temp, `PM2.5, $Y$` = m2d$pm25_ug, `$\\ln Y$` = log(m2d$pm25_ug))
+m2_swres <- lapply(m2_sw, shapiro.test)
+m2_swtab <- data.frame(
+  `Шалгасан хувьсагч` = names(m2_sw),
+  `Сарын тоо` = m2n,
+  W = sapply(m2_swres, function(s) num(s$statistic, 4)),
+  `p-утга` = sapply(m2_swres, function(s) p_sci(s$p.value)),
+  check.names = FALSE, row.names = NULL)
+knitr::kable(m2_swtab, align = "lrrr")
+```
 
-Шапиро–Уилкийн шалгуурын ердийн шийдвэрийн дүрмээр гурван $p$-утга бүгд $\alpha=0.05$-аас бага тул харгалзах $H_0$ тус бүрийг няцаана. Энэ дүрэм нь ажиглалтууд хараат бус, ижил тархалттай гэсэн нөхцөлд хүчинтэй. Дараалсан саруудад улирлын хамаарал байгаа учир эдгээрийг **тархалтын хэлбэрийг оношлох** $p$-утга гэж тайлбарлав. [Шапиро–Уилкийн шалгуурын тайлбар](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/shapiro.test.html)
+Гурван $p$-утга бүгд $\alpha=0.05$-аас бага тул харгалзах $H_0$-ийг няцаана.
 
-![Дээд мөрөнд гистограмм ба түүврийн дундаж, стандарт хазайлтаар тааруулсан хэвийн нягтын муруйг үзүүлэв. Доод мөрөнд хэвийн тархалтын онолын квантильтай харьцуулсан Q–Q график бий. Тасархай шулуун нь түүврийн I ба III квартилээр дайрна.](member2/figures/distributions.png){#fig-member2-shapes fig-alt="Температур, PM2.5 болон түүний логарифмын гистограмм, хэвийн Q–Q графикууд."}
-
-Температурын Q–Q графикийн хоёр үзүүр тэгширч, дунд хэсэг илүү огцом байна. Өвөл, зуны утгуудыг нэгтгэхэд ийм хэлбэр гарчээ. PM2.5 баруун тийш урт сүүлтэй. Дундаж нь **`r num(mean(m2d$pm25_ug))` µg/m³**, медиан нь **`r num(median(m2d$pm25_ug))` µg/m³**. Хэдхэн өндөр утга дунджийг дээш татаж байгааг `r m2d$date[which.max(m2d$pm25_ug)]` сарын `r num(max(m2d$pm25_ug), 0)` µg/m³ хэмжилт харуулна. Логарифм авснаар өндөр утгууд шахагдаж, $W$ өссөн ч Q–Q графикийн хоёр үзүүрт муруйлт үлджээ.
+```{r}
+#| label: fig-m2-normality
+#| fig-cap: "Гистограмм (хэвийн нягттай) ба Q–Q график."
+#| fig-width: 10
+#| fig-height: 6
+#| code-fold: true
+#| code-summary: "Гистограмм ба Q–Q графикийн R код"
+par(mfrow = c(2, 3))
+for (v in names(m2_sw)) {
+  x <- m2_sw[[v]]
+  lab <- gsub("\\$", "", v)
+  hist(x, freq = FALSE, main = lab, xlab = "", ylab = "Нягт")
+  curve(dnorm(x, mean(m2_sw[[v]]), sd(m2_sw[[v]])), add = TRUE, lwd = 2)
+}
+for (v in names(m2_sw)) {
+  qqnorm(m2_sw[[v]], main = ""); qqline(m2_sw[[v]])
+}
+```
 
 ## Улирлын хэлбэлзэл {#sec-member2-season}
 
-![Тойрог бүр тухайн жилийн нэг сарын хэмжилт. Өнгөт шугам хуанлийн сар бүрийн медианыг холбов. I–X сар тус бүр есөн, XI–XII сар тус бүр найман ажиглалттай.](member2/figures/calendar_months.png){#fig-member2-months fig-alt="Хуанлийн 12 сараар ангилсан температур болон PM2.5-ын утгууд ба сар бүрийн медиан."}
+```{r}
+#| label: fig-m2-season
+#| fig-cap: "Хуанлийн сар бүрийн температур ба PM2.5. Шугам сар бүрийн медиан."
+#| fig-width: 9
+#| fig-height: 7
+#| code-fold: true
+#| code-summary: "Улирлын графикийн R код"
+par(mfrow = c(2, 1))
+for (v in c("temp", "pm25_ug")) {
+  plot(m2d$month, m2d[[v]], xlab = "Хуанлийн сар", ylab = ifelse(v == "temp", "°C", "µg/m³"),
+       main = ifelse(v == "temp", "Агаарын температур", "PM2.5"), xaxt = "n")
+  axis(1, 1:12)
+  lines(1:12, tapply(m2d[[v]], m2d$month, median), lwd = 2)
+}
+```
 
-Нэгдүгээр сарын PM2.5-ын медиан `r num(median(m2d$pm25_ug[m2d$month == 1]))` µg/m³, долдугаар сарынх `r num(median(m2d$pm25_ug[m2d$month == 7]))` µg/m³ байв. Улирлын энэ ялгаа жил бүр давтагдсан эсэхийг шалгахын тулд нэг жилийн I, VII сарыг хослуулж $D=X_{\mathrm{I}}-X_{\mathrm{VII}}$ ялгаврыг температурт, мөн ижил аргаар PM2.5-д тооцов. Хувьсагч тус бүрд $H_0$ нь тэгээс ялгаатай зөрүүний эерэг байх магадлал $1/2$, $H_1$ нь энэ магадлал $1/2$-оос ялгаатай гэсэн таамаглал юм. Жилүүдийн зөрүүний тэмдэг хоорондоо хараат бус гэж үзэн хоёр талт тэмдгийн шалгуурыг хэрэглэв. [Биномын яг шалгуурын тайлбар](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/binom.test.html)
+```{r}
+#| label: m2-signtest
+#| code-fold: true
+#| code-summary: "I ба VII сарын зөрүүний тэмдгийн шалгуурын R код"
+m2_w <- reshape(m2d[m2d$month %in% c(1, 7), c("year", "month", "temp", "pm25_ug")],
+                idvar = "year", timevar = "month", direction = "wide")
+m2_w <- m2_w[complete.cases(m2_w), ]
+m2_sign <- function(d) {
+  b <- binom.test(sum(d > 0), sum(d != 0))
+  c(positive = sum(d > 0), negative = sum(d < 0), ties = sum(d == 0),
+    median_difference = median(d), p_value = b$p.value)
+}
+m2_sg <- rbind(Температур = m2_sign(m2_w$temp.1 - m2_w$temp.7),
+               PM2.5 = m2_sign(m2_w$pm25_ug.1 - m2_w$pm25_ug.7))
+m2_sg <- cbind(m2_sg, p_holm = p.adjust(m2_sg[, "p_value"], "holm"))
+knitr::kable(data.frame(
+  `I сар − VII сар` = rownames(m2_sg), Эерэг = m2_sg[, "positive"], Сөрөг = m2_sg[, "negative"],
+  Тэнцүү = m2_sg[, "ties"], `Зөрүүний медиан` = num(m2_sg[, "median_difference"]),
+  `Яг p-утга` = num(m2_sg[, "p_value"], 5), `Холмын p` = num(m2_sg[, "p_holm"], 5),
+  check.names = FALSE, row.names = NULL), align = "lrrrrrr")
+```
 
-| I сар − VII сар | Эерэг | Сөрөг | Тэнцүү | Жил доторх зөрүүний медиан | Яг $p$-утга |
-|:-----------|-----------:|-----------:|-----------:|-----------:|-----------:|
-| Температур | `r sg$positive[1]` | `r sg$negative[1]` | `r sg$ties[1]` | `r num(sg$median_difference[1])` °C | `r num(sg$p_value[1], 5)` |
-| PM2.5 | `r sg$positive[2]` | `r sg$negative[2]` | `r sg$ties[2]` | `r num(sg$median_difference[2])` µg/m³ | `r num(sg$p_value[2], 5)` |
-
-Судалсан есөн жил бүрийн I сард температур VII сарынхаас доогуур, PM2.5 өндөр байв. Хоёр шалгалтад Холмын засвар хийсний дараа ч тус бүрийн $p=`r num(sg$p_holm[1], 5)`<0.05\$ гарсан. Энэ үр дүн I ба VII сарын ялгаа жил дараалан нэг чиглэлтэй байсныг харуулна.
+Хоёр шалгалтад Холмын засвартай $p$-утга `r num(max(m2_sg[, "p_holm"]), 5)` бөгөөд $\alpha=0.05$-аас бага.
 
 ## Дундаж, дисперсийн цэгэн ба завсран үнэлэлт {#sec-member2-intervals}
 
-Сарын утгыг $x_i$ гэвэл дунджийг $\bar{x}=\frac{1}{n}\sum_{i=1}^{n}x_i$, дисперсийг $s^2=\frac{1}{n-1}\sum_{i=1}^{n}(x_i-\bar{x})^2$ томьёогоор үнэлэв. Эдгээр нь ажиглагдсан 106 сарын хураангуй юм. Доорх завсрууд нь ижил бүтэцтэй жилүүд, ижил хуанлийн жинтэй сарууд дахин ажиглагдах загварт харгалзана.
+Жилээр дахин түүвэрлэх аргаар 10 000 давталт хийж, давталт бүрд хуанлийн сарын жинг анхны түүврийнхээр тогтоов.
 
-**Жилээр дахин түүвэрлэх арга.** Есөн жилээс буцаалттайгаар есийг сонгож, сонгогдсон жил бүрийн хоёр хувьсагчийн ажиглагдсан саруудыг хамтад нь авав. Давталт бүрд хуанлийн сарын жинг анхны түүврийнхээр тогтоов. Тухайлбал, I сарын жин $9/106$, XII сарынх $8/106$. Дунджийг сар тус бүрийн дундаж утгын жигнэсэн нийлбэрээр олов. Дисперсийг тухайн давталтын дунджаас хазайх квадратын сарын дунджуудаар ижил жин хэрэглэн тооцож, $n/(n-1)$-ээр үржүүлэв. Бүх 12 сарыг төлөөлсөн `r format(m2$B, big.mark = " ", trim = TRUE)` давталтын 2.5 ба 97.5 хувийн квантиль нь **ойролцоолсон 95%-ийн итгэх завсрын** хоёр хязгаар болно. [Бүлгээр дахин түүвэрлэх аргын үндэслэл](https://journal.r-project.org/articles/RJ-2023-015/)
-
-| Хувьсагч | Параметр | Цэгэн үнэлэлт | 95%-ийн доод хязгаар | 95%-ийн дээд хязгаар | Нэгж |
-|:-----------|:-----------|-----------:|-----------:|-----------:|:-----------|
-| Температур | Дундаж | `r num(est$estimate[1])` | `r num(est$year_boot_low[1])` | `r num(est$year_boot_high[1])` | °C |
-| Температур | Дисперс | `r num(est$estimate[2])` | `r num(est$year_boot_low[2])` | `r num(est$year_boot_high[2])` | °C² |
-| PM2.5 | Дундаж | `r num(est$estimate[3])` | `r num(est$year_boot_low[3])` | `r num(est$year_boot_high[3])` | µg/m³ |
-| PM2.5 | Дисперс | `r num(est$estimate[4])` | `r num(est$year_boot_low[4])` | `r num(est$year_boot_high[4])` | (µg/m³)² |
-
-Температурын сарын утгуудын стандарт хазайлт `r num(sd(m2d$temp))` °C хүрэв. Гэсэн ч өвөл, зуны саруудын эзлэх хувийг тогтмол байлгахад **дунджийн** 95%-ийн завсар `r num(est$year_boot_low[1])`–`r num(est$year_boot_high[1])` °C байна. PM2.5-ын дисперсийн завсар `r num(est$year_boot_low[4])`–`r num(est$year_boot_high[4])` (µg/m³)² болжээ. Ялангуяа өндөр агууламжтай өвөл давтан түүвэрт хэр олон орсноос дисперсийн үнэлэлт хамаарна.
-
-**Үндсэн нөхцөл ба хязгаарлалт.** Жилээр дахин түүвэрлэхэд нэг жилийн доторх хамаарал хадгалагдана. Харин өөр өөр жилийг ойролцоогоор хараат бус, харилцан орлуулж болох ажиглалт гэж үздэг. Ердөө есөн жил бий. Ажилласан станцын тоо `r min(m2d$active_stations)`–`r max(m2d$active_stations)` байж, I–X сарын PM2.5-ын дундаж 2018 онд `r num(mean(m2d$pm25_ug[m2d$year == 2018 & m2d$month <= 10]))`, 2026 онд `r num(mean(m2d$pm25_ug[m2d$year == 2026 & m2d$month <= 10]))` µg/m³ байв. Хэмжилтийн хамрах хүрээ болон жил дамнасан түвшний өөрчлөлт нь эдгээр завсрын нарийвчлал, бусад хугацаанд хэрэглэх боломжийг хязгаарлана.
+```{r}
+#| label: m2-bootstrap
+#| code-fold: true
+#| code-summary: "Жилээр дахин түүвэрлэх бүүтстрэпийн R код"
+m2_w12 <- as.numeric(table(factor(m2d$month, 1:12))) / m2n
+m2_boot <- function(col, B = 10000) {
+  by_year <- split(m2d[, c("month", col)], m2d$year)
+  out <- matrix(NA_real_, B, 2)
+  b <- 1
+  while (b <= B) {
+    s <- do.call(rbind, by_year[sample(length(by_year), replace = TRUE)])
+    if (length(unique(s$month)) < 12) next
+    mu <- sum(m2_w12 * tapply(s[[col]], s$month, mean))
+    v <- sum(m2_w12 * tapply((s[[col]] - mu)^2, s$month, mean)) * m2n / (m2n - 1)
+    out[b, ] <- c(mu, v)
+    b <- b + 1
+  }
+  apply(out, 2, quantile, c(0.025, 0.975))
+}
+set.seed(2403)
+m2_q <- list(temp = m2_boot("temp"), pm = m2_boot("pm25_ug"))
+m2_est <- data.frame(
+  Хувьсагч = rep(c("Температур", "PM2.5"), each = 2),
+  Параметр = rep(c("Дундаж", "Дисперс"), 2),
+  Цэгэн = c(mean(m2d$temp), var(m2d$temp), mean(m2d$pm25_ug), var(m2d$pm25_ug)),
+  Доод = c(m2_q$temp[1, ], m2_q$pm[1, ]),
+  Дээд = c(m2_q$temp[2, ], m2_q$pm[2, ]),
+  Нэгж = c("°C", "°C²", "µg/m³", "(µg/m³)²"))
+names(m2_est)[3:5] <- c("Цэгэн үнэлэлт", "95%-ийн доод хязгаар", "95%-ийн дээд хязгаар")
+knitr::kable(m2_est, digits = 2)
+```
 
 ::: {.callout-note collapse="true"}
 ## Хараат бус хэвийн түүврийн үеийн сонгодог завсрууд
 
-Сар бүрийг нэг хэвийн тархалтаас авсан хараат бус ажиглалт гэж үзвэл $\nu=n-1$ чөлөөний зэрэгтэй Стьюдентийн $t$ ба $\chi^2$ тархалтыг ашиглана. Өмнөх бүлгийн дунджийн завсрыг ийм $t$-аргаар тооцсон. Доор хоёр аргын нөхцөлийг харьцуулахад зориулж сонгодог загварын тоонуудыг үзүүлэв.
-
-$$
-\bar{x}\ \pm\ t_{0.975,\nu}\frac{s}{\sqrt n},
-\qquad
-\left[\frac{\nu s^2}{\chi^2_{0.975,\nu}},\
-      \frac{\nu s^2}{\chi^2_{0.025,\nu}}\right].
-$$
-
-| Хувьсагч | Дунджийн $t$-завсар | Дисперсийн $\chi^2$-завсар |
-|:-----------------------|:-----------------------|:-----------------------|
-| Температур | \[`r num(est$iid_normal_low[1])`, `r num(est$iid_normal_high[1])`\] °C | \[`r num(est$iid_normal_low[2])`, `r num(est$iid_normal_high[2])`\] °C² |
-| PM2.5 | \[`r num(est$iid_normal_low[3])`, `r num(est$iid_normal_high[3])`\] µg/m³ | \[`r num(est$iid_normal_low[4])`, `r num(est$iid_normal_high[4])`\] (µg/m³)² |
-
-Ялангуяа дисперсийн $\chi^2$-завсар хэвийн тархалтын нөхцөлд мэдрэмтгий. Улирлын хэлбэлзлийг тусгасан үндсэн үнэлэлтийг дээрх жилээр дахин түүвэрлэсэн хүснэгтээс уншина. [Дисперсийн χ² үнэлгээ, NIST](https://www.itl.nist.gov/div898/handbook/eda/section3/eda358.htm)
+```{r}
+#| label: m2-classic
+m2_cl <- function(x) {
+  nu <- length(x) - 1
+  c(t.test(x)$conf.int, nu * var(x) / qchisq(c(0.975, 0.025), nu))
+}
+m2_c <- rbind(Температур = m2_cl(m2d$temp), `PM2.5` = m2_cl(m2d$pm25_ug))
+colnames(m2_c) <- c("Дунджийн t доод", "Дунджийн t дээд", "Дисперсийн χ² доод", "Дисперсийн χ² дээд")
+knitr::kable(m2_c, digits = 2)
+```
 :::
 
-{{< include member3/_member3.qmd >}}
+# Бүлгүүдийн ялгаа ба хамаарал {#sec-member3}
+
+## Онцгой утга: хайрцаг диаграмм {#sec-member3-outliers}
+
+Хайрцгийн ирмэгээс 1.5·IQR-ээс хол орших утгыг онцгой утга гэж үзэв.
+
+```{r}
+#| label: fig-m3-box-all
+#| fig-cap: "Бүх сарын хайрцаг диаграмм."
+#| fig-width: 8
+#| fig-height: 4
+#| code-fold: true
+#| code-summary: "Хайрцаг диаграммын R код"
+par(mfrow = c(1, 2))
+boxplot(m2d$temp, main = "Температур", ylab = "°C")
+boxplot(m2d$pm25_ug, main = "PM2.5", ylab = "µg/m³")
+```
+
+```{r}
+#| label: fig-m3-box-groups
+#| fig-cap: "Хүйтэн, дулаан бүлэг ба хуанлийн сар бүрийн хайрцаг диаграмм."
+#| fig-width: 10
+#| fig-height: 8
+#| code-fold: true
+#| code-summary: "Бүлгээр хайрцаг диаграмм зурах R код"
+m3_grp <- ifelse(m2d$temp < 0, "Хүйтэн", "Дулаан")
+m3_grp <- factor(m3_grp, levels = c("Хүйтэн", "Дулаан"))
+layout(matrix(1:4, 2, byrow = TRUE), widths = c(1, 2.5))
+for (v in c("temp", "pm25_ug")) {
+  boxplot(m2d[[v]] ~ m3_grp, xlab = "Бүлэг", ylab = ifelse(v == "temp", "°C", "µg/m³"))
+  boxplot(m2d[[v]] ~ m2d$month, xlab = "Хуанлийн сар", ylab = ifelse(v == "temp", "°C", "µg/m³"))
+}
+```
+
+```{r}
+#| label: m3-outliers
+#| code-fold: true
+#| code-summary: "Бүлэг тус бүрийн онцгой утгыг олох R код"
+m3_out <- function(d, v) {
+  o <- d[d[[v]] %in% boxplot.stats(d[[v]])$out, ]
+  if (nrow(o) == 0) "алга" else paste0(o$date, " (", round(o[[v]], 1), ")", collapse = ", ")
+}
+m3_list <- c(list(`Бүх сар` = m2d),
+             split(m2d, m3_grp),
+             setNames(split(m2d, m2d$month), paste0(1:12, "-р сар")))
+knitr::kable(data.frame(
+  Бүлэг = names(m3_list), n = sapply(m3_list, nrow),
+  Температур = sapply(m3_list, m3_out, v = "temp"),
+  PM2.5 = sapply(m3_list, m3_out, v = "pm25_ug"),
+  row.names = NULL))
+```
+
+Хуанлийн сарын бүлэг 8–9 ажиглалттай тул тэдгээрийн онцгой утгыг болгоомжтой тайлбарлана. Онцгой утгыг өгөгдлөөс хасаагүй.
+
+Хүйтэн ($<0^\circ$C) ба дулаан сарын PM2.5-ыг харьцуулав. $\alpha=0.05$.
+
+## Санамсаргүй байдал (инверсийн шинжүүр) {#sec-member3-independence}
+
+```{r}
+#| label: m3-inversion
+#| code-fold: true
+#| code-summary: "Инверсийн шинжүүрийн R код"
+m3_inv <- function(x) {
+  m <- length(x)
+  Tn <- sum(sapply(seq_len(m - 1), function(i) sum(x[i] > x[(i + 1):m])))
+  z <- (Tn - m * (m - 1) / 4) / (m^1.5 / 6)
+  c(T = Tn, z = z, p = 2 * pnorm(-abs(z)))
+}
+knitr::kable(rbind(Температур = m3_inv(m2d$temp), PM2.5 = m3_inv(m2d$pm25_ug)), digits = 3)
+```
+
+## Хүйтэн ба дулаан сарын PM2.5-ын тархалт {#sec-member3-groups}
+
+$H_0: F_X(x)=F_Y(x),\quad H_1: F_X(x)\ne F_Y(x)$
+
+```{r}
+#| label: m3-groups
+#| code-fold: true
+#| code-summary: "Бүлгийн ялгааны шинжүүрүүдийн R код"
+m3_cold <- m2d$pm25_ug[m3_grp == "Хүйтэн"]
+m3_warm <- m2d$pm25_ug[m3_grp == "Дулаан"]
+knitr::kable(rbind(Хүйтэн = m2_desc(m3_cold), Дулаан = m2_desc(m3_warm)), digits = 2)
+set.seed(2403)
+m3_ks <- ks.test(jitter(m3_cold), jitter(m3_warm), exact = FALSE)
+m3_tab <- table(m3_grp, cut(m2d$pm25_ug, quantile(m2d$pm25_ug, 0:4 / 4), include.lowest = TRUE))
+m3_chi <- chisq.test(m3_tab, correct = FALSE)
+m3_vt <- var.test(log(m3_cold), log(m3_warm))
+m3_tt <- t.test(log(m3_cold), log(m3_warm), var.equal = TRUE)
+m3_pw <- c(shapiro.test(log(m3_cold))$p.value, shapiro.test(log(m3_warm))$p.value)
+knitr::kable(as.data.frame.matrix(m3_tab))
+```
+
+- Смирнов: $D$ = `r num(m3_ks$statistic, 3)`, $p$ `r pv_txt(m3_ks$p.value)`.
+- Хи-квадрат: $\chi^2$ = `r num(m3_chi$statistic)`, $p$ `r pv_txt(m3_chi$p.value)`.
+- $\ln$ PM2.5-ын Шапиро–Уилк: хүйтэн $p$ = `r pv_txt(m3_pw[1])`, дулаан $p$ = `r pv_txt(m3_pw[2])`.
+- Дисперсийн тэнцүүгийн $F$ = `r num(m3_vt$statistic, 3)`, $p$ = `r pv_txt(m3_vt$p.value)`.
+- $t$ = `r num(m3_tt$statistic)`, $p$ `r pv_txt(m3_tt$p.value)`.
+
+```{r}
+#| label: m3-boot-power
+#| code-fold: true
+#| code-summary: "Бүүтстрэп чадал ба I төрлийн алдааны R код"
+set.seed(2403)
+m3_rej <- function(a, b) {
+  z <- c(a, b)
+  d <- max(abs(ecdf(a)(z) - ecdf(b)(z)))
+  sqrt(length(a) * length(b) / (length(a) + length(b))) * d > 1.3581
+}
+m3_power <- mean(replicate(2000, m3_rej(sample(m3_cold, replace = TRUE), sample(m3_warm, replace = TRUE))))
+m3_alpha <- mean(replicate(2000, {
+  z <- sample(c(m3_cold, m3_warm))
+  m3_rej(z[seq_along(m3_cold)], z[-seq_along(m3_cold)])
+}))
+m3_yr <- aggregate(log(pm25_ug) ~ year + m3_grp, data = m2d, FUN = mean)
+m3_yr <- reshape(m3_yr, idvar = "year", timevar = "m3_grp", direction = "wide")
+m3_yr <- m3_yr[complete.cases(m3_yr), ]
+m3_pt <- t.test(m3_yr[[2]], m3_yr[[3]], paired = TRUE)
+```
+
+Бүүтстрэп (2 000 давталт): чадал `r num(m3_power, 3)`, I төрлийн алдаа `r num(m3_alpha, 4)`. Жилээр хослуулсан $t$-шинжүүр: $t$ = `r num(m3_pt$statistic)`, $p$ `r pv_txt(m3_pt$p.value)`.
+
+**Дүгнэлт.** $H_0$-ийг няцаана: хүйтэн саруудад PM2.5 илүү өндөр байна.
+
+## Температурын бүлэг ба PM2.5-ын ангилал
+
+$H_0: P(A=a_i,B=b_j)=P(A=a_i)P(B=b_j)$
+
+```{r}
+#| label: m3-independence
+#| code-fold: true
+#| code-summary: "Хамаарлын хи-квадрат шалгуурын R код"
+m3_hi <- factor(m2d$pm25_ug > median(m2d$pm25_ug), c(FALSE, TRUE), c("≤ медиан", "> медиан"))
+m3_t2 <- table(m3_grp, m3_hi)
+m3_ind <- chisq.test(m3_t2, correct = FALSE)
+m3_sens <- sapply(c(0.25, 0.5, 0.75), function(q)
+  chisq.test(table(m3_grp, m2d$pm25_ug > quantile(m2d$pm25_ug, q)), correct = FALSE)$p.value)
+m3_t3 <- table(m3_grp, cut(m2d$pm25_ug, quantile(m2d$pm25_ug, 0:3 / 3), include.lowest = TRUE))
+knitr::kable(as.data.frame.matrix(m3_t2))
+```
+
+$\chi^2$ = `r num(m3_ind$statistic)`, $p$ `r pv_txt(m3_ind$p.value)`. 25, 50, 75 хувийн босгоор $p$: `r paste(pv_txt(m3_sens), collapse = "; ")`. 2×3 хүснэгтээр $p$ `r pv_txt(chisq.test(m3_t3)$p.value)`.
+
+## Корреляци {#sec-member3-correlation}
+
+$H_0:\rho=0,\quad H_1:\rho\ne0$
+
+```{r}
+#| label: m3-correlation
+#| code-fold: true
+#| code-summary: "Корреляцийн R код"
+m3_c1 <- cor.test(m2d$temp, m2d$pm25_ug)
+m3_c2 <- cor.test(m2d$temp, log(m2d$pm25_ug))
+m3_within <- sapply(split(m2d, m3_grp), function(d) cor(d$temp, log(d$pm25_ug)))
+m2d$t_an <- m2d$temp - ave(m2d$temp, m2d$month)
+m2d$y_an <- m2d$pm25_ug - ave(m2d$pm25_ug, m2d$month)
+m2d$l_an <- log(m2d$pm25_ug) - ave(log(m2d$pm25_ug), m2d$month)
+m3_a1 <- cor.test(m2d$t_an, m2d$y_an)
+m3_a2 <- cor.test(m2d$t_an, m2d$l_an)
+knitr::kable(data.frame(
+  Масштаб = c("PM2.5", "ln PM2.5"),
+  R = c(m3_c1$estimate, m3_c2$estimate),
+  t = c(m3_c1$statistic, m3_c2$statistic),
+  `p-утга` = pv_txt(c(m3_c1$p.value, m3_c2$p.value)),
+  check.names = FALSE, row.names = NULL), digits = 3)
+```
+
+Бүлэг дотор ($\ln$): хүйтэн $R$ = `r num(m3_within[1], 3)`, дулаан $R$ = `r num(m3_within[2], 3)`. Улирлыг хассан хазайлт: $R$ = `r num(m3_a1$estimate, 3)` ($p$ = `r pv_txt(m3_a1$p.value)`), $\ln$ масштабт $R$ = `r num(m3_a2$estimate, 3)` ($p$ = `r pv_txt(m3_a2$p.value)`).
+
+## Улирал ба PM2.5: хугацааны хоцрогдол {#sec-member3-lag}
+
+Хоёр цувааг хоёр босоо тэнхлэгтэй нэг диаграммд дүрслэв. Температурын тэнхлэгийг урвуулсан тул хоёр муруйн оргил давхцвал хоцрогдолгүй гэсэн үг.
+
+```{r}
+#| label: fig-m3-dual
+#| fig-cap: "Температур ба PM2.5-ын сарын цуваа (хоёр босоо тэнхлэг)."
+#| fig-width: 11
+#| fig-height: 4.5
+#| code-fold: true
+#| code-summary: "Хоёр тэнхлэгтэй диаграммын R код"
+m3_dual <- function(x, temp, pm, at, labels) {
+  op <- par(mar = c(4.5, 4.5, 2, 4.5)); on.exit(par(op))
+  plot(x, pm, type = "l", col = "firebrick", lwd = 2, xaxt = "n", xlab = "Хугацаа", ylab = "PM2.5, µg/m³")
+  axis(1, at = at, labels = labels)
+  par(new = TRUE)
+  plot(x, temp, type = "l", col = "steelblue", lwd = 2, axes = FALSE, xlab = "", ylab = "",
+       ylim = rev(range(temp)))
+  axis(4)
+  mtext("Температур, °C (урвуу)", side = 4, line = 3)
+  legend("topright", c("PM2.5", "Температур"), col = c("firebrick", "steelblue"), lwd = 2, bty = "n")
+}
+m3_at <- which(m2d$month == 1)
+m3_dual(seq_len(m2n), m2d$temp, m2d$pm25_ug, m3_at, m2d$year[m3_at])
+```
+
+```{r}
+#| label: fig-m3-dual-season
+#| fig-cap: "Улирлын явц: хуанлийн сарын дундаж."
+#| fig-width: 8
+#| fig-height: 4
+#| code-fold: true
+#| code-summary: "Улирлын явцын диаграммын R код"
+m3_m <- aggregate(cbind(temp, pm25_ug) ~ month, data = m2d, FUN = mean)
+m3_dual(m3_m$month, m3_m$temp, m3_m$pm25_ug, 1:12, 1:12)
+```
+
+Хоцрогдол $k$ үед $r_k=\mathrm{cor}(T_{t-k},Y_t)$. $k>0$ бол температурын өөрчлөлт PM2.5-аас $k$ сарын өмнө болсон гэсэн үг.
+
+```{r}
+#| label: fig-m3-lag
+#| fig-cap: "Хоцрогдол тус бүрийн корреляци."
+#| fig-width: 10
+#| fig-height: 4
+#| code-fold: true
+#| code-summary: "Хоцрогдлын корреляцийн R код"
+m3_lagcor <- function(x, y, k) {
+  i <- max(1, 1 + k):min(m2n, m2n + k)
+  cor(x[i - k], y[i])
+}
+m3_k <- -6:6
+m3_raw <- sapply(m3_k, function(j) m3_lagcor(m2d$temp, m2d$pm25_ug, j))
+m3_des <- sapply(m3_k, function(j) m3_lagcor(m2d$t_an, m2d$y_an, j))
+par(mfrow = c(1, 2))
+plot(m3_k, m3_raw, type = "h", lwd = 5, ylim = c(-1, 1), main = "Анхны цуваа", xlab = "k", ylab = "r"); abline(h = 0)
+plot(m3_k, m3_des, type = "h", lwd = 5, ylim = c(-1, 1), main = "Улирлыг хассан", xlab = "k", ylab = "r")
+abline(h = c(0, -1, 1) * 1.96 / sqrt(m2n), lty = c(1, 2, 2))
+```
+
+```{r}
+#| label: m3-lag-table
+knitr::kable(data.frame(k = m3_k, `Анхны цуваа` = m3_raw, `Улирлыг хассан` = m3_des,
+                        check.names = FALSE), digits = 3)
+```
+
+**Дүгнэлт.** Хамгийн их үнэмлэхүй корреляци: анхны цуваанд $k$ = `r m3_k[which.max(abs(m3_raw))]` ($r$ = `r num(m3_raw[which.max(abs(m3_raw))], 3)`), улирлыг хассан цуваанд $k$ = `r m3_k[which.max(abs(m3_des))]` ($r$ = `r num(m3_des[which.max(abs(m3_des))], 3)`). Сарын нарийвчлалтайгаар хугацааны хоцрогдол илрээгүй. Нэг сараас богино хоцрогдлыг энэ өгөгдлөөр илрүүлэх боломжгүй.
 
 # Регрессийн шинжилгээ {#sec-regression}
 
