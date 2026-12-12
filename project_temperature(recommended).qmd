@@ -32,26 +32,13 @@ execute:
   message: false
 ---
 
-```{r}
-#| label: abstract-values
-#| include: false
-source("read_months.R", local = TRUE, encoding = "UTF-8")
-a_df <- read_months()
-# Хуанлийн сарыг ангиллын хувьсагчаар оруулсан мэдрэмжийн загвар
-a_season <- lm(log(pm25_ug) ~ temp + factor(month), data = a_df)
-a_p <- coef(summary(a_season))["temp", "Pr(>|t|)"]
-# Лог загварын үлдэгдлийн нэг сарын хоцрогдолтой корреляци
-a_e <- residuals(lm(log(pm25_ug) ~ temp, data = a_df))
-a_r1 <- cor(a_e[-1], a_e[-length(a_e)])
-```
-
 # Хураангуй {.unnumbered}
 
 **Судалгааны сэдэв ба зорилго:** Энэхүү судалгаагаар Улаанбаатар хотын агаарын дундаж температур болон нарийн ширхэглэгт тоосонцор ($PM_{2.5}$)-ын агууламжийн хоорондын хамаарлыг статистикийн аргаар шинжилж, шугаман регрессийн загвар боловсруулахыг зорив.
 
 **Өгөгдөл ба арга зүй:** Судалгаанд Үндэсний Статистикийн Хорооны нээлттэй мэдээллийн сан (`www.1212.mn`)-аас авсан 2018 оны 1-р сараас 2026 оны 10-р сар хүртэлх ($n = 106$ сар) Улаанбаатар хотын сарын дундаж агаарын температур ($^\circ\text{C}$) болон $PM_{2.5}$-ын хэмжилтийн өгөгдлийг ашиглав.
 
-**Гол үр дүн.** 106 сарын температур ба PM2.5-ын хооронд хүчтэй сөрөг хамаарал ажиглагдав (Пирсоны $r=-0.855$). Анхны хэмжээсийн загварын налуу $-2.47$ µg/m³/°C, харин логарифмын загварын $R^2=0.836$ байв. Хуанлийн сарыг тооцсон мэдрэмжийн загварт температурын налуу ач холбогдолгүй болж ($p=`r sprintf("%.3f", a_p)`$), лог загварын үлдэгдлийн лаг-1 корреляци `r sprintf("%.2f", a_r1)` гарав. Иймээс хам хамаарлыг голчлон улирлын мөчлөгтэй холбон тайлбарлаж, шалтгаант нөлөө гэж үзэхгүй.
+**Гол үр дүн.** Температур, PM2.5 болон $\ln PM_{2.5}$ хэвийн тархалттай гэсэн таамаглал няцаагдав. Хүйтэн сарын PM2.5-ын медиан (67.5 µg/m³) дулаан сарынхаас (12.0 µg/m³) эрс өндөр бөгөөд хоёр бүлгийн тархалт ялгаатай ($p<0.001$). 106 сарын температур ба PM2.5-ын хооронд хүчтэй сөрөг хамаарал ажиглагдав (Пирсоны $r=-0.855$). Анхны хэмжээсийн загварын налуу $-2.47$ µg/m³/°C, харин логарифмын загварын $R^2=0.836$ байв. Хуанлийн сарыг тооцсон мэдрэмжийн загварт температурын налуу ач холбогдолгүй болж ($p=0.648$), лог загварын үлдэгдлийн лаг-1 корреляци 0.51 гарав. Иймээс хам хамаарлыг голчлон улирлын мөчлөгтэй холбон тайлбарлаж, шалтгаант нөлөө гэж үзэхгүй.
 
 ------------------------------------------------------------------------
 
@@ -101,8 +88,6 @@ a_r1 <- cor(a_e[-1], a_e[-length(a_e)])
 ```{r}
 #| label: rebuild-excel
 #| eval: false
-#| code-fold: true
-#| code-summary: "Хоёр Excel файлаас сарын өгөгдлийг сэргээх R код"
 # 1. Шаардлагатай багцуудыг дуудах
 library(readxl)
 library(tidyverse)
@@ -150,10 +135,16 @@ df <- inner_join(temp_long, pm_long, by = "date") %>%
 write.csv(df, "ub_temp_pm25_rebuilt.csv", row.names = FALSE, fileEncoding = "UTF-8")
 ```
 
+Өгөгдлийг уншиж шалгах `read_months()` функцийн бүрэн код:
+
+```{r}
+#| label: read-months-source
+#| file: read_months.R
+#| eval: false
+```
+
 ```{r}
 #| label: monthly-preview
-#| code-fold: true
-#| code-summary: "Сарын өгөгдлийг унших R код"
 # Mongolian CSV labels require a UTF-8 capable locale on Windows R.
 if (.Platform$OS.type == "windows") invisible(try(Sys.setlocale("LC_CTYPE", "English_United States.utf8"), silent = TRUE))
 source("read_months.R", local = TRUE, encoding = "UTF-8")
@@ -163,8 +154,6 @@ knitr::kable(head(df, 6), digits = 2, caption = "Цэвэрлэж нэгтгэс
 
 ```{r}
 #| label: monthly-description
-#| code-fold: true
-#| code-summary: "Дескриптив статистикийн R код"
 desc_table <- data.frame(
   Хувьсагч = c("Агаарын температур (°C)", "PM2.5 агууламж (µg/m³)"),
   n = c(nrow(df), nrow(df)),
@@ -185,8 +174,6 @@ knitr::kable(desc_table, caption = "Температур ба PM2.5-ын дес�
 
 ```{r}
 #| label: monthly-histograms
-#| code-fold: true
-#| code-summary: "Гистограммын R код"
 par(mfrow = c(1, 2))
 
 hist(df$temp, 
@@ -273,7 +260,6 @@ cat(sprintf(
 
 ```{r}
 #| label: m2-setup
-#| include: false
 # Тоог форматлах туслах функцууд ба огноогоор эрэмбэлсэн өгөгдөл
 num <- function(x, digits = 2) formatC(x, format = "f", digits = digits)
 p_sci <- function(x) formatC(x, format = "e", digits = 2)
@@ -290,8 +276,6 @@ m2_desc <- function(x) c(n = length(x), Дундаж = mean(x), СХ = sd(x), М
 
 ```{r}
 #| label: m2-normality
-#| code-fold: true
-#| code-summary: "Шапиро–Уилкийн шалгуурын R код"
 # Гурван хувьсагч бүрд Шапиро–Уилкийн шалгуур хийж, W ба p-утгыг хүснэгтэлнэ
 m2_sw <- list(`Температур, $X$` = m2d$temp, `PM2.5, $Y$` = m2d$pm25_ug, `$\\ln Y$` = log(m2d$pm25_ug))
 m2_swres <- lapply(m2_sw, shapiro.test)
@@ -304,15 +288,13 @@ m2_swtab <- data.frame(
 knitr::kable(m2_swtab, align = "lrrr")
 ```
 
-Гурван $p$-утга бүгд $\alpha=0.05$-аас бага тул харгалзах $H_0$-ийг няцаана.
+Шапиро–Уилкийн шалгуурын (Shapiro & Wilk, 1965) гурван $p$-утга бүгд $\alpha=0.05$-аас бага тул харгалзах $H_0$-ийг няцаана.
 
 ```{r}
 #| label: fig-m2-normality
 #| fig-cap: "Гистограмм (хэвийн нягттай) ба Q–Q график."
 #| fig-width: 10
 #| fig-height: 6
-#| code-fold: true
-#| code-summary: "Гистограмм ба Q–Q графикийн R код"
 # Дээд мөрөнд гистограмм ба хэвийн нягт, доод мөрөнд Q–Q график
 par(mfrow = c(2, 3))
 for (v in names(m2_sw)) {
@@ -333,8 +315,6 @@ for (v in names(m2_sw)) {
 #| fig-cap: "Хуанлийн сар бүрийн температур ба PM2.5. Шугам сар бүрийн медиан."
 #| fig-width: 9
 #| fig-height: 7
-#| code-fold: true
-#| code-summary: "Улирлын графикийн R код"
 # Хуанлийн сараар утгуудыг дүрсэлж, сар бүрийн медианыг шугамаар холбоно
 par(mfrow = c(2, 1))
 for (v in c("temp", "pm25_ug")) {
@@ -347,8 +327,6 @@ for (v in c("temp", "pm25_ug")) {
 
 ```{r}
 #| label: m2-signtest
-#| code-fold: true
-#| code-summary: "I ба VII сарын зөрүүний тэмдгийн шалгуурын R код"
 # Жил бүрийн I ба VII сарын зөрүүний тэмдгийг биномын шалгуураар шалгаж, Холмын засвар хийнэ
 m2_w <- reshape(m2d[m2d$month %in% c(1, 7), c("year", "month", "temp", "pm25_ug")],
                 idvar = "year", timevar = "month", direction = "wide")
@@ -372,12 +350,10 @@ knitr::kable(data.frame(
 
 ## Дундаж, дисперсийн цэгэн ба завсран үнэлэлт {#sec-member2-intervals}
 
-Жилээр дахин түүвэрлэх аргаар 10 000 давталт хийж, давталт бүрд хуанлийн сарын жинг анхны түүврийнхээр тогтоов.
+Жилээр дахин түүвэрлэх аргаар 10 000 давталт хийж, давталт бүрд хуанлийн сарын жинг анхны түүврийнхээр тогтоов (бүлгээр дахин түүвэрлэх аргын тухай: Loy & Korobova, 2023).
 
 ```{r}
 #| label: m2-bootstrap
-#| code-fold: true
-#| code-summary: "Жилээр дахин түүвэрлэх бүүтстрэпийн R код"
 # Жилүүдийг буцаалттай түүвэрлэж, дундаж ба дисперсийн 95%-ийн завсрыг олно
 m2_w12 <- as.numeric(table(factor(m2d$month, 1:12))) / m2n
 m2_boot <- function(col, B = 10000) {
@@ -407,8 +383,10 @@ names(m2_est)[3:5] <- c("Цэгэн үнэлэлт", "95%-ийн доод хяз
 knitr::kable(m2_est, digits = 2)
 ```
 
-::: {.callout-note collapse="true"}
+::: {.callout-note}
 ## Хараат бус хэвийн түүврийн үеийн сонгодог завсрууд
+
+Дисперсийн хи-квадрат завсрыг NIST/SEMATECH (n.d.)-ийн томьёогоор тооцов.
 
 ```{r}
 #| label: m2-classic
@@ -434,8 +412,6 @@ knitr::kable(m2_c, digits = 2)
 #| fig-cap: "Бүх сарын хайрцаг диаграмм."
 #| fig-width: 8
 #| fig-height: 4
-#| code-fold: true
-#| code-summary: "Хайрцаг диаграммын R код"
 # Бүх сарын температур ба PM2.5-ын хайрцаг диаграмм
 par(mfrow = c(1, 2))
 boxplot(m2d$temp, main = "Температур", ylab = "°C")
@@ -447,8 +423,6 @@ boxplot(m2d$pm25_ug, main = "PM2.5", ylab = "µg/m³")
 #| fig-cap: "Хүйтэн, дулаан бүлэг ба хуанлийн сар бүрийн хайрцаг диаграмм."
 #| fig-width: 10
 #| fig-height: 8
-#| code-fold: true
-#| code-summary: "Бүлгээр хайрцаг диаграмм зурах R код"
 # Температурын бүлэг болон хуанлийн сараар ангилсан хайрцаг диаграмм
 m3_grp <- ifelse(m2d$temp < 0, "Хүйтэн", "Дулаан")
 m3_grp <- factor(m3_grp, levels = c("Хүйтэн", "Дулаан"))
@@ -461,8 +435,6 @@ for (v in c("temp", "pm25_ug")) {
 
 ```{r}
 #| label: m3-outliers
-#| code-fold: true
-#| code-summary: "Бүлэг тус бүрийн онцгой утгыг олох R код"
 # Бүлэг тус бүрээс 1.5·IQR дүрмээр онцгой утгыг олно
 m3_out <- function(d, v) {
   o <- d[d[[v]] %in% boxplot.stats(d[[v]])$out, ]
@@ -486,8 +458,6 @@ knitr::kable(data.frame(
 
 ```{r}
 #| label: m3-inversion
-#| code-fold: true
-#| code-summary: "Инверсийн шинжүүрийн R код"
 # Инверсийн тоо T, нормчилсон статистик z ба хоёр талт p-утга
 m3_inv <- function(x) {
   m <- length(x)
@@ -506,8 +476,6 @@ $H_0: F_X(x)=F_Y(x),\quad H_1: F_X(x)\ne F_Y(x)$
 
 ```{r}
 #| label: m3-groups
-#| code-fold: true
-#| code-summary: "Бүлгийн ялгааны шинжүүрүүдийн R код"
 # Смирнов, хи-квадрат, F ба t шалгуураар хоёр бүлгийг харьцуулна
 m3_cold <- m2d$pm25_ug[m3_grp == "Хүйтэн"]
 m3_warm <- m2d$pm25_ug[m3_grp == "Дулаан"]
@@ -522,7 +490,7 @@ m3_pw <- c(shapiro.test(log(m3_cold))$p.value, shapiro.test(log(m3_warm))$p.valu
 knitr::kable(as.data.frame.matrix(m3_tab))
 ```
 
-- Смирнов: $D$ = `r num(m3_ks$statistic, 3)`, $p$ `r pv_txt(m3_ks$p.value)`.
+- Смирнов (Smirnov, 1948): $D$ = `r num(m3_ks$statistic, 3)`, $p$ `r pv_txt(m3_ks$p.value)`.
 - Хи-квадрат: $\chi^2$ = `r num(m3_chi$statistic)`, $p$ `r pv_txt(m3_chi$p.value)`.
 - $\ln$ PM2.5-ын Шапиро–Уилк: хүйтэн $p$ = `r pv_txt(m3_pw[1])`, дулаан $p$ = `r pv_txt(m3_pw[2])`.
 - Дисперсийн тэнцүүгийн $F$ = `r num(m3_vt$statistic, 3)`, $p$ = `r pv_txt(m3_vt$p.value)`.
@@ -530,8 +498,6 @@ knitr::kable(as.data.frame.matrix(m3_tab))
 
 ```{r}
 #| label: m3-boot-power
-#| code-fold: true
-#| code-summary: "Бүүтстрэп чадал ба I төрлийн алдааны R код"
 # Бүүтстрэпээр чадал, сэлгэлтээр I төрлийн алдааг үнэлж, жилээр хослуулсан t-шалгуур хийнэ
 set.seed(2403)
 m3_rej <- function(a, b) {
@@ -560,8 +526,6 @@ $H_0: P(A=a_i,B=b_j)=P(A=a_i)P(B=b_j)$
 
 ```{r}
 #| label: m3-independence
-#| code-fold: true
-#| code-summary: "Хамаарлын хи-квадрат шалгуурын R код"
 # Температурын бүлэг ба PM2.5-ын ангиллын хамааралгүй байдлыг шалгана
 m3_hi <- factor(m2d$pm25_ug > median(m2d$pm25_ug), c(FALSE, TRUE), c("≤ медиан", "> медиан"))
 m3_t2 <- table(m3_grp, m3_hi)
@@ -580,8 +544,6 @@ $H_0:\rho=0,\quad H_1:\rho\ne0$
 
 ```{r}
 #| label: m3-correlation
-#| code-fold: true
-#| code-summary: "Корреляцийн R код"
 # Нийт, бүлэг доторх ба улирлыг хассан корреляци
 m3_c1 <- cor.test(m2d$temp, m2d$pm25_ug)
 m3_c2 <- cor.test(m2d$temp, log(m2d$pm25_ug))
@@ -610,8 +572,6 @@ knitr::kable(data.frame(
 #| fig-cap: "Температур ба PM2.5-ын сарын цуваа (хоёр босоо тэнхлэг)."
 #| fig-width: 11
 #| fig-height: 4.5
-#| code-fold: true
-#| code-summary: "Хоёр тэнхлэгтэй диаграммын R код"
 # Хоёр тэнхлэгтэй диаграмм зурах функц ба сарын цуваа
 m3_dual <- function(x, temp, pm, at, labels) {
   op <- par(mar = c(4.5, 4.5, 2, 4.5)); on.exit(par(op))
@@ -633,8 +593,6 @@ m3_dual(seq_len(m2n), m2d$temp, m2d$pm25_ug, m3_at, m2d$year[m3_at])
 #| fig-cap: "Улирлын явц: хуанлийн сарын дундаж."
 #| fig-width: 8
 #| fig-height: 4
-#| code-fold: true
-#| code-summary: "Улирлын явцын диаграммын R код"
 # Хуанлийн сарын дунджаар улирлын явцыг зурна
 m3_m <- aggregate(cbind(temp, pm25_ug) ~ month, data = m2d, FUN = mean)
 m3_dual(m3_m$month, m3_m$temp, m3_m$pm25_ug, 1:12, 1:12)
@@ -647,8 +605,6 @@ m3_dual(m3_m$month, m3_m$temp, m3_m$pm25_ug, 1:12, 1:12)
 #| fig-cap: "Хоцрогдол тус бүрийн корреляци."
 #| fig-width: 10
 #| fig-height: 4
-#| code-fold: true
-#| code-summary: "Хоцрогдлын корреляцийн R код"
 # -6-аас 6 сарын хоцрогдол тус бүрийн корреляцийг тооцно
 m3_lagcor <- function(x, y, k) {
   i <- max(1, 1 + k):min(m2n, m2n + k)
@@ -684,7 +640,6 @@ $$
 
 ```{r}
 #| label: regression-helpers
-#| include: false
 fmt_reg <- function(x, digits = 3) formatC(x, format = "f", digits = digits)
 fmt_p_reg <- function(x) {
   if (is.na(x)) "—" else if (x < 0.001) "<0.001" else formatC(x, format = "f", digits = 3)
@@ -706,8 +661,6 @@ bp_lm <- function(fit) {
 
 ```{r}
 #| label: regression-raw-fit
-#| code-fold: true
-#| code-summary: "Анхны хэмжээсийн загвар байгуулах ба хураангуйлах R код"
 fit_raw <- lm(formula = pm25_ug ~ temp, data = df)
 summary(fit_raw)
 ```
@@ -729,8 +682,6 @@ $$
 #| fig-alt: "PM2.5 анхны хэмжээсийн загварын үлдэгдлийн хэлбэр ба тархалтын хэмжээ."
 #| fig-width: 8.2
 #| fig-height: 4.3
-#| code-fold: true
-#| code-summary: "Үлдэгдлийн дисперсийг графикаар шалгах R код"
 par(mfrow = c(1, 2), mar = c(4.2, 4.2, 2.5, 1))
 plot(fit_raw, which = 1)
 plot(fit_raw, which = 3)
@@ -741,8 +692,6 @@ par(mfrow = c(1, 1))
 
 ```{r}
 #| label: regression-raw-bp
-#| code-fold: true
-#| code-summary: "Breusch–Pagan LM шалгуурын R код"
 bp_raw <- bp_lm(fit_raw)
 bp_raw
 ```
@@ -755,8 +704,6 @@ bp_raw
 #| fig-alt: "Анхны загварын үлдэгдлийн эмпирик квантилууд хэвийн тархалтын шулуунаас хазайж буйг харуулсан Q–Q график."
 #| fig-width: 5.8
 #| fig-height: 4.5
-#| code-fold: true
-#| code-summary: "Q–Q график байгуулах R код"
 plot(fit_raw, which = 2)
 ```
 
@@ -764,8 +711,6 @@ Q–Q график нь хэвийн тархалтын шулуунаас хэ�
 
 ```{r}
 #| label: regression-raw-shapiro
-#| code-fold: true
-#| code-summary: "Үлдэгдлийн Шапиро–Уилкийн шалгуурын R код"
 residuals(fit_raw) |> shapiro.test()
 ```
 
@@ -781,8 +726,6 @@ PM2.5-ын бүх утга эерэг тул Box–Cox хувиргалтаар 
 #| fig-alt: "Box–Cox-ийн профайл лог-үнэний ор λ тэгийн орчимд оргилд хүрч, тэг утга 95 хувийн завсарт багтана."
 #| fig-width: 6.5
 #| fig-height: 4.2
-#| code-fold: true
-#| code-summary: "Box–Cox хувиргалтын R код"
 boxcox_data <- df[, c("pm25_ug", "temp")]
 boxcox_fit <- lm(formula = pm25_ug ~ temp, data = boxcox_data)
 bc_profile <- MASS::boxcox(boxcox_fit, lambda = seq(-1, 1, by = 0.01), plotit = FALSE)
@@ -804,8 +747,6 @@ abline(v = lambda_ci, lty = 3, col = "#C0504D")
 
 ```{r}
 #| label: regression-log-fit
-#| code-fold: true
-#| code-summary: "Логарифмын шугаман загвар ба хураангуй R код"
 fit_log <- lm(formula = log(pm25_ug) ~ temp, data = df)
 summary(fit_log)
 ```
@@ -828,8 +769,6 @@ $$
 #| fig-alt: "Лог PM2.5 загварын үлдэгдлийн хэлбэр, масштаб, хэвийн байдал ба Cook-ийн зай."
 #| fig-width: 8.2
 #| fig-height: 7.6
-#| code-fold: true
-#| code-summary: "Лог загварын оношлогооны график байгуулах R код"
 par(mfrow = c(2, 2), mar = c(4.2, 4.2, 2.5, 1))
 plot(fit_log, which = c(1, 2, 3, 5))
 par(mfrow = c(1, 1))
@@ -837,8 +776,6 @@ par(mfrow = c(1, 1))
 
 ```{r}
 #| label: regression-log-tests
-#| code-fold: true
-#| code-summary: "Лог загварын дисперс ба хэвийн байдлын R шалгалт"
 bp_log <- bp_lm(fit_log)
 bp_log
 residuals(fit_log) |> shapiro.test()
@@ -846,14 +783,14 @@ residuals(fit_log) |> shapiro.test()
 
 Лог загварт Breusch–Pagan шалгуур $BP=`r fmt_reg(bp_log["BP"], 2)`$, $p=`r fmt_reg(bp_log["p.value"], 3)`$; Шапиро–Уилкийн шалгуур $W=`r fmt_reg(unname(shapiro.test(residuals(fit_log))$statistic), 3)`$, $p=`r fmt_reg(shapiro.test(residuals(fit_log))$p.value, 3)`$ гарлаа. Хоёр $p$-утга 0.05-аас их байгаа тул эдгээр шалгуураар дисперс тогтмол, хэвийн тархалттай үлдэгдэл гэдгийг үл няцааж байна.
 
+Загвар бүхэлдээ ач холбогдолтой эсэхийг $F$-шинжүүрээр шалгав ($H_0$: бүх налуугийн коэффициент тэг). Анхны хэмжээсийн загварт $F=`r fmt_reg(summary(fit_raw)$fstatistic[1], 1)`$, логарифмын загварт $F=`r fmt_reg(summary(fit_log)$fstatistic[1], 1)`$ бөгөөд хоёуланд нь $p<0.001$ тул $H_0$-ийг няцааж, загварууд ач холбогдолтой гэж үзнэ.
+
 ## Улирлын нөлөөг тооцсон мэдрэмжийн загвар {#sec-season-model}
 
 Температур болон PM2.5 хоёулаа улирлаар өөрчлөгддөг. Иймээс хуанлийн сарыг ангиллын хувьсагчаар нэмж, ижил хуанлийн сарууд доторх температурын ялгаа PM2.5-тай холбоотой эсэхийг шалгана: $H_0$: температурын налуу тэгтэй тэнцүү; $H_1$: тэгээс ялгаатай.
 
 ```{r}
 #| label: regression-season
-#| code-fold: true
-#| code-summary: "Хуанлийн сарыг тооцсон загвар ба үлдэгдлийн хамаарлын R код"
 # Хуанлийн сарыг ангиллын хувьсагчаар оруулсан лог загвар
 fit_season <- lm(log(pm25_ug) ~ temp + factor(month), data = df)
 season_temp <- coef(summary(fit_season))["temp", ]
@@ -883,7 +820,6 @@ c(log_model = lag1(fit_log), season_model = lag1(fit_season))
 
 ```{r}
 #| label: conclusion-values
-#| include: false
 c_cold <- df$pm25_ug[df$temp < 0]
 c_warm <- df$pm25_ug[df$temp >= 0]
 c_ks <- ks.test(c_cold, c_warm, exact = FALSE)
@@ -904,6 +840,15 @@ c_t <- t.test(log(c_cold), log(c_warm), var.equal = TRUE)
 2. Цаашдын судалгаанд өдрийн эсвэл цагийн өгөгдөл ашиглаж, салхи, температурын инверс, түлшний хэрэглээг тайлбарлах хувьсагчаар нэмэх.
 3. Үлдэгдлийн хугацааны хамаарлыг тооцдог хугацааны цувааны загвар хэрэглэх.
 4. Он жилүүдийг харьцуулахдаа тогтмол станцуудын хэмжилтийг ашиглах.
+
+# Багийн гишүүдийн үүрэг, хувь нэмэр {.unnumbered}
+
+| Гишүүн | Хариуцсан хэсэг, хийсэн ажил | Оролцоо (%) |
+|:---|:---|:---:|
+| О. Оюундарь | [бөглөх] | [ ] |
+| А. Оюун-Эрдэнэ | [бөглөх] | [ ] |
+| О. Тэмүүлэн | [бөглөх] | [ ] |
+| У. Түмэндэмбэрэл | [бөглөх] | [ ] |
 
 # Ашигласан материал {.unnumbered}
 
